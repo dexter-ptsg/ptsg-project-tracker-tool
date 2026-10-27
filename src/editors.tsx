@@ -139,6 +139,10 @@ export function TaskEditor(props: { id?: string; preset?: Partial<Task>; default
           </select>
         </label>
         <label>
+          Due date
+          <input type="date" value={draft.dueDate ?? ''} onChange={(e) => set({ dueDate: e.target.value })} />
+        </label>
+        <label>
           Scope
           <select value={draft.scope ?? 'original'} onChange={(e) => set({ scope: e.target.value as Scope })}>
             <option value="original">Original scope</option>

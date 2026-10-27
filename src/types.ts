@@ -55,6 +55,8 @@ export interface Task {
   createdAt: string;
   startedAt?: string;
   doneAt?: string;
+  /** Optional deadline for this item (falls back to the project's target date). */
+  dueDate?: string;
   updatedAt?: string;
 }
 

@@ -943,3 +943,22 @@ fieldset:disabled input, fieldset:disabled select, fieldset:disabled textarea { 
 .theme-btn { display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0; border-radius: 50%; }
 .theme-btn svg { transition: transform 0.3s; }
 .theme-btn:active svg { transform: rotate(30deg); }
+
+/* Today: focus & sort bar, due labels */
+.plan-focus { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: -4px 0 14px; font-size: 13px; }
+.plan-focus-label { font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--faint); }
+.plan-focus-label + select { margin-left: 2px; }
+.plan-focus select { padding: 5px 28px 5px 10px; border-radius: var(--pill); font-size: 13px; }
+.plan-focus select.on { background-color: var(--accent-soft); color: var(--accent); border-color: transparent; font-weight: 600; }
+.plan-focus select + .plan-focus-label { margin-left: 8px; }
+.plan-divider.due { color: var(--bad); }
+.plan-divider.focus { color: var(--accent); }
+.due { font-weight: 550; }
+.due.warn { color: var(--warn); }
+.due.bad { color: var(--bad); }
+@media (max-width: 720px) {
+  .plan-focus { display: grid; grid-template-columns: 1fr 1fr; }
+  .plan-focus-label { grid-column: 1 / -1; }
+  .plan-focus select + .plan-focus-label { margin-left: 0; }
+  .plan-focus .btn { grid-column: 1 / -1; }
+}

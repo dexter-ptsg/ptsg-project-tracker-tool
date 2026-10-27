@@ -74,6 +74,7 @@ const taskOut = (r: any) => ({
   createdAt: r.created_on,
   startedAt: r.started_on ?? undefined,
   doneAt: r.done_on ?? undefined,
+  dueDate: r.due_on ?? undefined,
   updatedAt: r.updated_at,
 });
 
@@ -113,6 +114,7 @@ const TASK_FIELDS: Record<string, [string, (v: unknown) => unknown]> = {
   startedAt: ['started_on', (v) => date(v, 'start date')],
   doneAt: ['done_on', (v) => date(v, 'done date')],
   createdAt: ['created_on', (v) => date(v, 'created date')],
+  dueDate: ['due_on', (v) => date(v, 'due date')],
 };
 
 const PROJECT_FIELDS: Record<string, [string, (v: unknown) => unknown]> = {

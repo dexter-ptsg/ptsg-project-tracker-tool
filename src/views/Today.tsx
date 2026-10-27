@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Status, Task, UI } from '../types';
-import { PRIORITIES, STATUS_LABEL } from '../types';
+import type { Priority, Status, Task, TaskType, UI } from '../types';
+import { PRIORITIES, STATUS_LABEL, TASK_TYPES } from '../types';
 import { fmtShort } from '../dates';
+import { workingDaysDiff } from '../forecast';
 import { taskKey, trackedSeconds, useStore } from '../store';
 import { ActualBar, Chip, Empty, fmtClock, fmtDuration, fmtEffort, Modal } from '../ui';
 
@@ -17,18 +18,65 @@ export function useNow(active: boolean) {
   return now;
 }
 
-const PRIORITY_WEIGHT = Object.fromEntries(PRIORITIES.map((p, i) => [p, PRIORITIES.length - i])) as Record<string, number>;
+// PRIORITIES runs Low → Critical, so Critical weighs most.
+const PRIORITY_WEIGHT = Object.fromEntries(PRIORITIES.map((p, i) => [p, i + 1])) as Record<string, number>;
 const localDay = (iso: string) => {
   const d = new Date(iso);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
-type Bucket = 'now' | 'planned' | 'inprogress' | 'available';
+type Bucket = 'now' | 'due' | 'inprogress' | 'focus' | 'next';
 interface PlanItem {
   task: Task;
   bucket: Bucket;
   todayHours: number;
+  due?: Due;
+}
+/** An item's deadline: its own due date, or its project's target date. */
+interface Due {
+  date: string;
+  own: boolean;
+  /** Working days from today (negative = overdue). */
+  days: number;
+  /** Forecast to finish after its own due date. */
+  late: boolean;
+}
+
+/** Due within this many working days counts as "due soon". */
+const DUE_SOON_DAYS = 5;
+
+type SortBy = 'forecast' | 'priority' | 'due' | 'smallest';
+const SORT_LABEL: Record<SortBy, string> = { forecast: 'Forecast order', priority: 'Priority', due: 'Due date', smallest: 'Smallest first' };
+interface Focus {
+  projectId: string;
+  /** Minimum priority ('' = any). */
+  priority: Priority | '';
+  type: TaskType | '';
+  sort: SortBy;
+}
+const NO_FOCUS: Focus = { projectId: '', priority: '', type: '', sort: 'forecast' };
+const FOCUS_KEY = 'tracker.today.focus';
+
+function useFocus() {
+  const [focus, setFocus] = useState<Focus>(() => {
+    try {
+      return { ...NO_FOCUS, ...JSON.parse(localStorage.getItem(FOCUS_KEY) ?? '{}') };
+    } catch {
+      return NO_FOCUS;
+    }
+  });
+  const update = (patch: Partial<Focus>) =>
+    setFocus((f) => {
+      const next = { ...f, ...patch };
+      try {
+        localStorage.setItem(FOCUS_KEY, JSON.stringify(next));
+      } catch {
+        /* storage blocked: keep it for this visit */
+      }
+      return next;
+    });
+  return [focus, update] as const;
 }
 
 export function Today({ ui }: { ui: UI }) {
@@ -38,34 +86,76 @@ export function Today({ ui }: { ui: UI }) {
   const running = data.time.entries.find((e) => !e.end);
   const now = useNow(!!running);
   const [finishing, setFinishing] = useState<Task | null>(null);
+  const [focusBy, setFocusBy] = useFocus();
+  // A focused project that's gone (deleted, or you were removed) no longer counts.
+  const focusProject = data.projects.some((p) => p.id === focusBy.projectId) ? focusBy.projectId : '';
+  const hasFocus = !!(focusProject || focusBy.priority || focusBy.type);
 
   const doneIds = new Set(data.tasks.filter((t) => t.status === 'done').map((t) => t.id));
   const inScope = (t: Task) => !ui.projectId || t.projectId === ui.projectId;
 
-  // ── Auto-sorted plan: the forecast's order for today, then in-progress, then whatever is workable. ──
+  // ── Auto-sorted plan: running → due soon → in progress → your focus → everything else. ──
   const { plan, blocked } = useMemo(() => {
     const mine = data.tasks.filter(
       (t) => t.status !== 'done' && forecast.tasks[t.id]?.who === me && inScope(t) && data.projects.find((p) => p.id === t.projectId)?.status === 'active',
     );
     const blocked = mine.filter((t) => t.status === 'blocked' || t.dependsOn.some((d) => !doneIds.has(d) && data.tasks.some((x) => x.id === d)));
     const workable = mine.filter((t) => !blocked.includes(t));
+
+    const dueOf = (t: Task): Due | undefined => {
+      const date = t.dueDate || data.projects.find((p) => p.id === t.projectId)?.targetDate;
+      if (!date) return undefined;
+      const end = forecast.tasks[t.id]?.end;
+      return { date, own: !!t.dueDate, days: workingDaysDiff(cal, today, date), late: !!t.dueDate && !!end && end > date };
+    };
+    const minPriority = focusBy.priority ? PRIORITY_WEIGHT[focusBy.priority] : 0;
+    const matches = (t: Task) =>
+      hasFocus && (!focusProject || t.projectId === focusProject) && PRIORITY_WEIGHT[t.priority] >= minPriority && (!focusBy.type || t.type === focusBy.type);
+
     const items: PlanItem[] = workable.map((t) => {
-      const f = forecast.tasks[t.id];
-      const bucket: Bucket = running?.taskId === t.id ? 'now' : f.todayHours > 0.01 ? 'planned' : t.status === 'doing' || t.status === 'review' ? 'inprogress' : 'available';
-      return { task: t, bucket, todayHours: f.todayHours };
+      const due = dueOf(t);
+      // A project target only pulls items forward when it's close; an item's own due date also does when the forecast misses it.
+      const dueSoon = !!due && (due.days <= DUE_SOON_DAYS || due.late);
+      const bucket: Bucket =
+        running?.taskId === t.id ? 'now' : dueSoon ? 'due' : t.status === 'doing' || t.status === 'review' ? 'inprogress' : matches(t) ? 'focus' : 'next';
+      return { task: t, bucket, todayHours: forecast.tasks[t.id].todayHours, due };
     });
-    const order: Record<Bucket, number> = { now: 0, planned: 1, inprogress: 2, available: 3 };
+
+    const order: Record<Bucket, number> = { now: 0, due: 1, inprogress: 2, focus: 3, next: 4 };
+    const byPriority = (a: PlanItem, b: PlanItem) => PRIORITY_WEIGHT[b.task.priority] - PRIORITY_WEIGHT[a.task.priority];
+    const byForecast = (a: PlanItem, b: PlanItem) =>
+      (b.todayHours > 0.01 ? 1 : 0) - (a.todayHours > 0.01 ? 1 : 0) ||
+      (forecast.tasks[a.task.id].todayOrder ?? Infinity) - (forecast.tasks[b.task.id].todayOrder ?? Infinity) ||
+      a.task.rank - b.task.rank;
+    const byDue = (a: PlanItem, b: PlanItem) => (a.due?.date ?? '9999').localeCompare(b.due?.date ?? '9999');
+    const bySize = (a: PlanItem, b: PlanItem) => (forecast.tasks[a.task.id].remaining ?? 0) - (forecast.tasks[b.task.id].remaining ?? 0);
+    const chosen = { forecast: byForecast, priority: byPriority, due: byDue, smallest: bySize }[focusBy.sort];
     items.sort((a, b) => {
       if (order[a.bucket] !== order[b.bucket]) return order[a.bucket] - order[b.bucket];
-      if (a.bucket === 'planned') return (forecast.tasks[a.task.id].todayOrder ?? 0) - (forecast.tasks[b.task.id].todayOrder ?? 0);
-      return PRIORITY_WEIGHT[b.task.priority] - PRIORITY_WEIGHT[a.task.priority] || a.task.rank - b.task.rank;
+      if (a.bucket === 'due') return byDue(a, b) || +matches(b.task) - +matches(a.task) || byPriority(a, b) || byForecast(a, b);
+      if (a.bucket === 'inprogress') return +matches(b.task) - +matches(a.task) || chosen(a, b) || byForecast(a, b);
+      return chosen(a, b) || byForecast(a, b);
     });
     return { plan: items, blocked };
-  }, [data, forecast, me, ui.projectId, running?.taskId]);
+  }, [data, forecast, me, ui.projectId, running?.taskId, cal, today, focusBy, focusProject, hasFocus]);
 
   const capacity = cal.capacity(today);
   const plannedHours = plan.reduce((s, p) => s + p.todayHours, 0);
   const plannedCount = plan.filter((p) => p.todayHours > 0.01).length;
+  const focusLabel = [
+    focusProject && data.projects.find((p) => p.id === focusProject)?.name,
+    focusBy.priority && (focusBy.priority === 'Critical' ? 'Critical' : `${focusBy.priority} and above`),
+    focusBy.type,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const dividerLabel: Record<Bucket, string> = {
+    now: 'Now',
+    due: 'Due soon',
+    inprogress: 'In progress',
+    focus: `Your focus: ${focusLabel}`,
+    next: hasFocus ? 'Everything else' : 'Up next',
+  };
   const todaysEntries = data.time.entries.filter((e) => localDay(e.start) === today);
   const trackedToday = todaysEntries.reduce((s, e) => s + ((e.end ? Date.parse(e.end) : now) - Date.parse(e.start)) / 1000, 0);
   const doneToday = data.tasks.filter((t) => t.doneAt === today && inScope(t));
@@ -138,7 +228,47 @@ export function Today({ ui }: { ui: UI }) {
       <section className="panel">
         <div className="section-head">
           <h2>Your plan</h2>
-          <span className="muted small">Sorted by today's forecast, then in-progress work, then priority</span>
+          <span className="muted small">Due soon first, then in progress, then your focus</span>
+        </div>
+        <div className="plan-focus" role="group" aria-label="Focus and sort">
+          <span className="plan-focus-label">Focus</span>
+          <select className={focusProject ? 'on' : ''} value={focusProject} onChange={(e) => setFocusBy({ projectId: e.target.value })} aria-label="Focus project">
+            <option value="">Any project</option>
+            {data.projects
+              .filter((p) => p.status === 'active')
+              .map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+          </select>
+          <select className={focusBy.priority ? 'on' : ''} value={focusBy.priority} onChange={(e) => setFocusBy({ priority: e.target.value as Priority | '' })} aria-label="Focus priority">
+            <option value="">Any priority</option>
+            {[...PRIORITIES].reverse().map((p) => (
+              <option key={p} value={p}>
+                {p === 'Critical' ? 'Critical' : `${p} and above`}
+              </option>
+            ))}
+          </select>
+          <select className={focusBy.type ? 'on' : ''} value={focusBy.type} onChange={(e) => setFocusBy({ type: e.target.value as TaskType | '' })} aria-label="Focus type">
+            <option value="">Any type</option>
+            {TASK_TYPES.map((t) => (
+              <option key={t}>{t}</option>
+            ))}
+          </select>
+          <span className="plan-focus-label">Then by</span>
+          <select value={focusBy.sort} onChange={(e) => setFocusBy({ sort: e.target.value as SortBy })} aria-label="Sort the rest by">
+            {(Object.keys(SORT_LABEL) as SortBy[]).map((k) => (
+              <option key={k} value={k}>
+                {SORT_LABEL[k]}
+              </option>
+            ))}
+          </select>
+          {hasFocus && (
+            <button className="btn ghost small" onClick={() => setFocusBy({ projectId: '', priority: '', type: '' })}>
+              Clear focus
+            </button>
+          )}
         </div>
         {plan.length === 0 && <Empty>Nothing to work on — enjoy the quiet, or pick something from the Board.</Empty>}
         <ol className="plan">
@@ -150,7 +280,7 @@ export function Today({ ui }: { ui: UI }) {
             return (
               <li key={t.id} className={isRunning ? 'is-running' : ''}>
                 {p.bucket !== prevBucket && (
-                  <div className="plan-divider">{p.bucket === 'now' ? 'Now' : p.bucket === 'planned' ? 'Planned for today' : p.bucket === 'inprogress' ? 'Also in progress' : 'Ready when you are'}</div>
+                  <div className={`plan-divider ${p.bucket}`}>{dividerLabel[p.bucket]}</div>
                 )}
                 <div className="plan-row" style={{ borderLeftColor: project?.color }}>
                   <div className="plan-info" onClick={() => ui.openTask(t.id)}>
@@ -160,6 +290,7 @@ export function Today({ ui }: { ui: UI }) {
                     <div className="plan-meta">
                       <span className={`prio prio-${t.priority.toLowerCase()}`}>{t.priority}</span>
                       <span>{STATUS_LABEL[t.status]}</span>
+                      {p.due && <DueLabel due={p.due} />}
                       {p.todayHours > 0.01 && <span>{fmtDuration(p.todayHours * 3600)} planned today</span>}
                       {forecast.tasks[t.id]?.end && <span>finishes {fmtShort(forecast.tasks[t.id].end)}</span>}
                     </div>
@@ -249,6 +380,14 @@ export function Today({ ui }: { ui: UI }) {
       {finishing && <FinishDialog task={finishing} now={now} onClose={() => setFinishing(null)} />}
     </div>
   );
+}
+
+function DueLabel({ due }: { due: Due }) {
+  const what = due.own ? 'Due' : 'Project target';
+  if (due.days < 0) return <span className="due bad">{`${what} ${fmtShort(due.date)} · ${-due.days} working day${due.days === -1 ? '' : 's'} overdue`}</span>;
+  if (due.late) return <span className="due bad">{`Due ${fmtShort(due.date)} · forecast misses it`}</span>;
+  const when = due.days === 0 ? 'today' : due.days === 1 ? 'tomorrow' : fmtShort(due.date);
+  return <span className={`due ${due.days <= DUE_SOON_DAYS ? 'warn' : ''}`}>{`${what} ${when}`}</span>;
 }
 
 function FinishDialog({ task, now, onClose }: { task: Task; now: number; onClose(): void }) {

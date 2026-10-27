@@ -21,14 +21,14 @@ const csvCell = (v: unknown) => {
 
 export function exportCSV(data: AppData, forecast: Forecast): string {
   const header = ['Key', 'Project', 'Title', 'Type', 'Status', 'Priority', 'Scope', 'Assignee', 'Est days', 'Est hours', 'Total hours',
-    'Progress %', 'Remaining hours', 'Forecast start', 'Forecast end', 'Blocker', 'Created', 'Started', 'Done', 'Description'];
+    'Progress %', 'Remaining hours', 'Forecast start', 'Forecast end', 'Blocker', 'Due', 'Created', 'Started', 'Done', 'Description'];
   const rows = [...data.tasks]
     .sort((a, b) => a.rank - b.rank)
     .map((t) => {
       const p = data.projects.find((x) => x.id === t.projectId);
       const f = forecast.tasks[t.id];
       return [taskKey(t, data), p?.name, t.title, t.type, STATUS_LABEL[t.status], t.priority, t.scope, personName(data, f?.who), t.estDays, t.estHours,
-        f?.hours.toFixed(2), t.progress, f?.remaining.toFixed(2), f?.start, f?.end, t.blocker, t.createdAt, t.startedAt, t.doneAt, t.description];
+        f?.hours.toFixed(2), t.progress, f?.remaining.toFixed(2), f?.start, f?.end, t.blocker, t.dueDate, t.createdAt, t.startedAt, t.doneAt, t.description];
     });
   return [header, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
 }

@@ -108,6 +108,7 @@ CREATE TABLE IF NOT EXISTS tasks (
 );
 CREATE INDEX IF NOT EXISTS tasks_project_idx ON tasks(project_id);
 CREATE INDEX IF NOT EXISTS tasks_assignee_idx ON tasks(assignee_id);
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS due_on date;
 CREATE TABLE IF NOT EXISTS holidays (
   id uuid PRIMARY KEY,
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
