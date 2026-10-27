@@ -1,0 +1,226 @@
+import { useRef, useState } from 'react';
+import type { Task, UI } from './types';
+import { LEGACY_KEY, useStore } from './store';
+import { backupToBulk, download, exportBackup, exportCSV, importCSV } from './io';
+import { fmtDate } from './dates';
+import { Dashboard } from './views/Dashboard';
+import { Board } from './views/Board';
+import { ListView } from './views/ListView';
+import { Timeline } from './views/Timeline';
+import { Availability } from './views/Availability';
+import { AccountEditor, ProjectEditor, TaskEditor } from './editors';
+import { Logo } from './Login';
+import { Avatar } from './ui';
+
+const VIEWS = [
+  { id: 'dashboard', label: 'Dashboard', blurb: 'Where every project stands today.' },
+  { id: 'board', label: 'Board', blurb: 'Drag work across stages.' },
+  { id: 'list', label: 'List', blurb: 'Your work queue, in the order it gets done.' },
+  { id: 'timeline', label: 'Timeline', blurb: 'The forecast, laid against your calendar.' },
+  { id: 'availability', label: 'Availability', blurb: 'Working pattern, holidays and time off.' },
+] as const;
+type ViewId = (typeof VIEWS)[number]['id'];
+
+function usePersisted<T extends string>(key: string, initial: T): [T, (v: T) => void] {
+  const [v, setV] = useState<T>(() => {
+    try {
+      return (localStorage.getItem(key) as T) || initial;
+    } catch {
+      return initial;
+    }
+  });
+  const set = (next: T) => {
+    setV(next);
+    try {
+      localStorage.setItem(key, next);
+    } catch {
+      /* ignore */
+    }
+  };
+  return [v, set];
+}
+
+function hasLegacyData() {
+  try {
+    return !!localStorage.getItem(LEGACY_KEY);
+  } catch {
+    return false;
+  }
+}
+
+export default function App() {
+  const { data, forecast, today, actions, offline, syncing, toasts, toast, canEdit } = useStore();
+  const [storedView, setStoredView] = usePersisted<ViewId>('ptsg-tracker:view', 'dashboard');
+  // A #board / #list … hash wins, so views can be bookmarked or opened from a home-screen shortcut.
+  const hashView = VIEWS.find((v) => `#${v.id}` === window.location.hash)?.id;
+  const view = hashView ?? storedView;
+  const setView = (v: ViewId) => {
+    history.replaceState(null, '', `#${v}`);
+    setStoredView(v);
+  };
+  const [projectFilter, setProjectFilter] = usePersisted<string>('ptsg-tracker:project', 'all');
+  const [search, setSearch] = useState('');
+  const [taskEdit, setTaskEdit] = useState<{ id?: string; preset?: Partial<Task> } | null>(null);
+  const [projectEdit, setProjectEdit] = useState<{ id?: string } | null>(null);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const jsonInput = useRef<HTMLInputElement>(null);
+  const csvInput = useRef<HTMLInputElement>(null);
+  const menu = useRef<HTMLDetailsElement>(null);
+
+  const projectId = data.projects.some((p) => p.id === projectFilter) ? projectFilter : null;
+  const current = VIEWS.find((v) => v.id === view) ?? VIEWS[0];
+  const ui: UI = {
+    projectId,
+    search,
+    openTask: (id) => setTaskEdit({ id }),
+    newTask: (preset) => setTaskEdit({ preset }),
+    openProject: (id) => setProjectEdit({ id }),
+  };
+  const maxRank = data.tasks.reduce((m, t) => Math.max(m, t.rank), 0);
+
+  const closeMenu = () => menu.current?.removeAttribute('open');
+  const readFile = (file: File, fn: (text: string) => Promise<void> | void) =>
+    file
+      .text()
+      .then(fn)
+      .catch((e) => toast(e?.message ?? String(e), 'bad'));
+  const restore = async (raw: unknown, label: string) => {
+    const payload = backupToBulk(raw, maxRank);
+    if (!confirm(`Import ${payload.projects.length} project(s) and ${payload.tasks.length} item(s) from ${label}? They'll be added as new projects you own.`)) return;
+    const r = await actions.bulkImport(payload);
+    toast(`Imported ${r.projects} project(s) and ${r.tasks} item(s).`, 'good');
+  };
+
+  return (
+    <div className="app">
+      <div className="ambient" aria-hidden="true">
+        <span className="blob b1" />
+        <span className="blob b2" />
+        <span className="blob b3" />
+      </div>
+      <header className="topbar">
+        <div className="brand">
+          <Logo />
+          Tracker
+        </div>
+        <nav className="tabs" role="tablist">
+          {VIEWS.map((v) => (
+            <button key={v.id} role="tab" aria-selected={view === v.id} className={view === v.id ? 'active' : ''} onClick={() => setView(v.id)}>
+              {v.label}
+            </button>
+          ))}
+        </nav>
+        <div className="topbar-right">
+          <button className="btn primary" onClick={() => ui.newTask()} disabled={offline}>
+            New item
+          </button>
+          <details className="menu" ref={menu}>
+            <summary className="btn ghost" aria-label="Data menu">
+              ⋯
+            </summary>
+            <div className="menu-pop">
+              <button onClick={() => { download(`tracker-backup-${today}.json`, JSON.stringify(exportBackup(data), null, 2)); closeMenu(); }}>Export backup (JSON)</button>
+              <button disabled={offline} onClick={() => { jsonInput.current?.click(); closeMenu(); }}>Import backup (JSON)…</button>
+              {hasLegacyData() && (
+                <button
+                  disabled={offline}
+                  onClick={() => {
+                    closeMenu();
+                    try {
+                      restore(JSON.parse(localStorage.getItem(LEGACY_KEY)!), 'this browser (saved before accounts existed)').catch(() => {});
+                    } catch {
+                      toast("Couldn't read the old browser data.", 'bad');
+                    }
+                  }}
+                >
+                  Import data saved in this browser…
+                </button>
+              )}
+              <hr />
+              <button onClick={() => { download(`tracker-items-${today}.csv`, exportCSV(data, forecast), 'text/csv'); closeMenu(); }}>Export items (CSV / Excel)</button>
+              <button disabled={offline} onClick={() => { csvInput.current?.click(); closeMenu(); }}>Import items from CSV…</button>
+            </div>
+          </details>
+          <button className="avatar-btn" onClick={() => setAccountOpen(true)} aria-label="Account" title={`${data.me.displayName} (@${data.me.username})`}>
+            <Avatar data={data} userId={data.me.id} size={30} />
+          </button>
+          <input
+            ref={jsonInput}
+            type="file"
+            accept=".json,application/json"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (f) readFile(f, (text) => restore(JSON.parse(text), f.name));
+            }}
+          />
+          <input
+            ref={csvInput}
+            type="file"
+            accept=".csv,text/csv"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (f)
+                readFile(f, async (text) => {
+                  const r = importCSV(text, data, today, projectId, canEdit);
+                  await actions.bulkImport(r.payload);
+                  toast(r.summary, 'good');
+                });
+            }}
+          />
+        </div>
+      </header>
+
+      {offline && <div className="offline-bar">Offline — showing your last synced copy. Changes are paused until you reconnect.</div>}
+
+      <section className="hero">
+        <div>
+          <h1>{current.label}</h1>
+          <p>{current.blurb}</p>
+        </div>
+        {view !== 'availability' && (
+          <div className="hero-controls">
+            <select className="pill-input" value={projectId ?? 'all'} onChange={(e) => setProjectFilter(e.target.value)} aria-label="Project filter">
+              <option value="all">All projects</option>
+              {data.projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.key} · {p.name}
+                </option>
+              ))}
+            </select>
+            <input className="pill-input search" type="search" placeholder="Search items" value={search} onChange={(e) => setSearch(e.target.value)} />
+          </div>
+        )}
+      </section>
+
+      <main className={`main view-${view}`}>
+        {view === 'dashboard' && <Dashboard ui={ui} />}
+        {view === 'board' && <Board ui={ui} />}
+        {view === 'list' && <ListView ui={ui} />}
+        {view === 'timeline' && <Timeline ui={ui} />}
+        {view === 'availability' && <Availability />}
+      </main>
+
+      <footer className="statusbar">
+        <span className={`sync-dot ${offline ? 'off' : syncing ? 'busy' : ''}`} /> {offline ? 'Offline' : syncing ? 'Saving…' : 'All changes saved'} · Today {fmtDate(today)} · {data.settings.hoursPerDay}h/day ·{' '}
+        {data.settings.scheduleMode === 'queue' ? 'Single queue' : 'Parallel by allocation'}
+        {forecast.horizonHit && <span className="text-bad"> · Forecast exceeds 5 years — check estimates/capacity</span>}
+      </footer>
+
+      <div className="toasts" role="status" aria-live="polite">
+        {toasts.map((t) => (
+          <div key={t.id} className={`toast ${t.tone}`}>
+            {t.text}
+          </div>
+        ))}
+      </div>
+
+      {taskEdit && <TaskEditor key={taskEdit.id ?? 'new'} {...taskEdit} defaultProjectId={projectId} onClose={() => setTaskEdit(null)} />}
+      {projectEdit && <ProjectEditor key={projectEdit.id ?? 'new'} id={projectEdit.id} onClose={() => setProjectEdit(null)} />}
+      {accountOpen && <AccountEditor onClose={() => setAccountOpen(false)} />}
+    </div>
+  );
+}

@@ -1,0 +1,488 @@
+import { useState } from 'react';
+import type { Priority, Project, Role, Scope, Status, Task, TaskType } from './types';
+import { PRIORITIES, STATUSES, TASK_TYPES } from './types';
+import { taskHours } from './forecast';
+import { fmtDate } from './dates';
+import { personName, taskKey, useStore } from './store';
+import { PROJECT_COLORS, TASK_DEFAULTS } from './seed';
+import { Avatar, fmtEffort, Modal } from './ui';
+
+export function TaskEditor(props: { id?: string; preset?: Partial<Task>; defaultProjectId: string | null; onClose(): void }) {
+  const { data, forecast, actions, canEdit } = useStore();
+  const existing = props.id ? data.tasks.find((t) => t.id === props.id) : undefined;
+  const editable = data.projects.filter((p) => canEdit(p.id));
+  const fallback = editable.find((p) => p.status === 'active') ?? editable[0];
+  const projectId = props.preset?.projectId ?? (props.defaultProjectId && canEdit(props.defaultProjectId) ? props.defaultProjectId : fallback?.id) ?? '';
+  // New items in a baselined project default to "added" scope.
+  const scopeFor = (pid?: string): Scope => (data.projects.find((p) => p.id === pid)?.baseline ? 'added' : 'original');
+  const [draft, setDraft] = useState<Partial<Task>>(() => existing ?? { ...TASK_DEFAULTS, projectId, scope: scopeFor(projectId), ...props.preset });
+  const set = (patch: Partial<Task>) => setDraft((d) => ({ ...d, ...patch }));
+
+  if (!existing && !editable.length)
+    return (
+      <Modal title="New item" onClose={props.onClose}>
+        <p>{data.projects.length ? 'You only have view access to these projects.' : 'Create a project first — items belong to a project.'}</p>
+      </Modal>
+    );
+
+  const readOnly = existing ? !canEdit(existing.projectId) : false;
+  const project = data.projects.find((p) => p.id === draft.projectId);
+  const assigneeHpd = data.people.find((p) => p.id === (draft.assigneeId ?? project?.ownerId))?.settings.hoursPerDay ?? data.settings.hoursPerDay;
+  const f = existing ? forecast.tasks[existing.id] : undefined;
+  const depCandidates = data.tasks
+    .filter((t) => t.id !== props.id && !draft.dependsOn?.includes(t.id) && t.status !== 'done')
+    .sort((a, b) => a.rank - b.rank);
+
+  const save = () => {
+    if (readOnly || !draft.title?.trim()) return;
+    const clean = { ...draft, title: draft.title.trim() };
+    if (existing) actions.updateTask(existing.id, clean);
+    else actions.addTask({ ...clean, projectId: clean.projectId! });
+    props.onClose();
+  };
+
+  return (
+    <Modal
+      wide
+      title={existing ? `${taskKey(existing, data)} · ${readOnly ? 'View item' : 'Edit item'}` : 'New item'}
+      onClose={props.onClose}
+      footer={
+        readOnly ? (
+          <>
+            <span className="muted small">View only — ask the project owner for edit access.</span>
+            <span className="spacer" />
+            <button className="btn" onClick={props.onClose}>
+              Close
+            </button>
+          </>
+        ) : (
+          <>
+            {existing && (
+              <button
+                className="btn danger ghost"
+                onClick={() => {
+                  if (confirm(`Delete "${existing.title}"?`)) {
+                    actions.deleteTask(existing.id);
+                    props.onClose();
+                  }
+                }}
+              >
+                Delete
+              </button>
+            )}
+            <span className="spacer" />
+            <button className="btn ghost" onClick={props.onClose}>
+              Cancel
+            </button>
+            <button className="btn primary" onClick={save} disabled={!draft.title?.trim()}>
+              {existing ? 'Save' : 'Create'}
+            </button>
+          </>
+        )
+      }
+    >
+      <fieldset className="form-grid" disabled={readOnly}>
+        <label className="span-2">
+          Title
+          <input autoFocus={!readOnly} value={draft.title ?? ''} onChange={(e) => set({ title: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && save()} />
+        </label>
+        <label>
+          Project
+          <select
+            value={draft.projectId}
+            onChange={(e) => set(existing ? { projectId: e.target.value, assigneeId: null } : { projectId: e.target.value, scope: scopeFor(e.target.value), assigneeId: null })}
+          >
+            {(readOnly ? data.projects : editable).map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.key} · {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Assignee
+          <select value={draft.assigneeId ?? ''} onChange={(e) => set({ assigneeId: e.target.value || null })}>
+            <option value="">{project ? `Project owner (${personName(data, project.ownerId)})` : 'Project owner'}</option>
+            {project?.members.map((m) => (
+              <option key={m.userId} value={m.userId}>
+                {personName(data, m.userId)}
+                {m.role === 'viewer' ? ' (viewer)' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Type
+          <select value={draft.type} onChange={(e) => set({ type: e.target.value as TaskType })}>
+            {TASK_TYPES.map((t) => (
+              <option key={t}>{t}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Status
+          <select value={draft.status} onChange={(e) => set({ status: e.target.value as Status })}>
+            {STATUSES.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Priority
+          <select value={draft.priority} onChange={(e) => set({ priority: e.target.value as Priority })}>
+            {PRIORITIES.map((p) => (
+              <option key={p}>{p}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Scope
+          <select value={draft.scope ?? 'original'} onChange={(e) => set({ scope: e.target.value as Scope })}>
+            <option value="original">Original scope</option>
+            <option value="added">Added (outside original scope)</option>
+          </select>
+        </label>
+        <div>
+          <div className="label">Estimated effort</div>
+          <div className="effort">
+            <input type="number" min={0} step={0.5} value={draft.estDays ?? 0} onChange={(e) => set({ estDays: Math.max(0, Number(e.target.value) || 0) })} aria-label="Days" />
+            <span>days</span>
+            <input type="number" min={0} step={0.5} value={draft.estHours ?? 0} onChange={(e) => set({ estHours: Math.max(0, Number(e.target.value) || 0) })} aria-label="Hours" />
+            <span>hours</span>
+          </div>
+          <span className="hint">
+            = {fmtEffort(taskHours(draft as Task, assigneeHpd), assigneeHpd)} ({taskHours(draft as Task, assigneeHpd)}h at {assigneeHpd}h/day)
+          </span>
+        </div>
+        <label>
+          Progress: {draft.progress ?? 0}%
+          <input type="range" min={0} max={100} step={5} value={draft.progress ?? 0} onChange={(e) => set({ progress: Number(e.target.value) })} />
+        </label>
+        <label className="span-2">
+          Blocker / impediment
+          <input placeholder="What's stopping this? (leave empty if nothing)" value={draft.blocker ?? ''} onChange={(e) => set({ blocker: e.target.value })} />
+        </label>
+        <div className="span-2">
+          <div className="label">Depends on (won't be scheduled until these finish)</div>
+          <div className="chips">
+            {(draft.dependsOn ?? []).map((id) => {
+              const t = data.tasks.find((x) => x.id === id);
+              return (
+                <span key={id} className="chip neutral">
+                  {t ? `${taskKey(t, data)} ${t.title}` : 'missing'}
+                  {!readOnly && (
+                    <button type="button" className="chip-x" onClick={() => set({ dependsOn: draft.dependsOn!.filter((x) => x !== id) })} aria-label="Remove dependency">
+                      ×
+                    </button>
+                  )}
+                </span>
+              );
+            })}
+            {!readOnly && (
+              <select value="" onChange={(e) => e.target.value && set({ dependsOn: [...(draft.dependsOn ?? []), e.target.value] })}>
+                <option value="">+ add dependency…</option>
+                {depCandidates.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {taskKey(t, data)} {t.title}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        </div>
+        <label className="span-2">
+          Description / notes
+          <textarea rows={4} value={draft.description ?? ''} onChange={(e) => set({ description: e.target.value })} />
+        </label>
+      </fieldset>
+      {existing && (
+        <div className="meta-line">
+          Created {fmtDate(existing.createdAt)}
+          {existing.startedAt && ` · Started ${fmtDate(existing.startedAt)}`}
+          {existing.doneAt && ` · Done ${fmtDate(existing.doneAt)}`}
+          {existing.blockedSince && ` · Blocked since ${fmtDate(existing.blockedSince)}`}
+          {f && existing.status !== 'done' && (f.unscheduled ? ' · Not schedulable (check dependencies / project status)' : ` · Forecast ${fmtDate(f.start)} → ${fmtDate(f.end)}`)}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+export function ProjectEditor(props: { id?: string; onClose(): void }) {
+  const { data, today, actions, canEdit, toast } = useStore();
+  const existing = props.id ? data.projects.find((p) => p.id === props.id) : undefined;
+  const [draft, setDraft] = useState<Partial<Project>>(
+    () => existing ?? { startDate: today, key: '', name: '', description: '', targetDate: '', status: 'active', color: PROJECT_COLORS[data.projects.length % PROJECT_COLORS.length] },
+  );
+  const [invite, setInvite] = useState({ username: '', role: 'editor' as Role, busy: false });
+  const set = (patch: Partial<Project>) => setDraft((d) => ({ ...d, ...patch }));
+  const count = existing ? data.tasks.filter((t) => t.projectId === existing.id).length : 0;
+  const isOwner = !existing || existing.myRole === 'owner';
+  const readOnly = existing ? !canEdit(existing.id) : false;
+  const me = existing?.members.find((m) => m.userId === data.me.id);
+
+  const save = () => {
+    if (readOnly || !draft.name?.trim()) return;
+    const key = (draft.key?.trim() || draft.name.replace(/[^A-Za-z]/g, '').slice(0, 3)).toUpperCase() || 'PRJ';
+    const clean = { ...draft, name: draft.name.trim(), key };
+    if (existing) actions.updateProject(existing.id, clean);
+    else actions.addProject(clean);
+    props.onClose();
+  };
+
+  const sendInvite = async () => {
+    if (!existing || !invite.username.trim()) return;
+    setInvite((i) => ({ ...i, busy: true }));
+    try {
+      await actions.addMember(existing.id, invite.username.trim(), invite.role);
+      toast(`Shared with ${invite.username.trim()}`, 'good');
+      setInvite({ username: '', role: invite.role, busy: false });
+    } catch {
+      setInvite((i) => ({ ...i, busy: false }));
+    }
+  };
+
+  return (
+    <Modal
+      wide
+      title={existing ? (readOnly ? existing.name : 'Edit project') : 'New project'}
+      onClose={props.onClose}
+      footer={
+        <>
+          {existing && isOwner && (
+            <button
+              className="btn danger ghost"
+              onClick={() => {
+                if (confirm(`Delete project "${existing.name}" and its ${count} item(s) for everyone it's shared with?`)) {
+                  actions.deleteProject(existing.id);
+                  props.onClose();
+                }
+              }}
+            >
+              Delete
+            </button>
+          )}
+          {existing && !isOwner && (
+            <button
+              className="btn danger ghost"
+              onClick={() => {
+                if (confirm(`Leave "${existing.name}"? You'll lose access until the owner shares it again.`)) {
+                  actions.removeMember(existing.id, data.me.id);
+                  props.onClose();
+                }
+              }}
+            >
+              Leave project
+            </button>
+          )}
+          {existing?.baseline && !readOnly && (
+            <button className="btn ghost" onClick={() => actions.clearBaseline(existing.id)}>
+              Clear baseline
+            </button>
+          )}
+          <span className="spacer" />
+          <button className="btn ghost" onClick={props.onClose}>
+            {readOnly ? 'Close' : 'Cancel'}
+          </button>
+          {!readOnly && (
+            <button className="btn primary" onClick={save} disabled={!draft.name?.trim()}>
+              {existing ? 'Save' : 'Create'}
+            </button>
+          )}
+        </>
+      }
+    >
+      <fieldset className="form-grid" disabled={readOnly}>
+        <label className="span-2">
+          Name
+          <input autoFocus={!readOnly} value={draft.name ?? ''} onChange={(e) => set({ name: e.target.value })} />
+        </label>
+        <label>
+          Key (prefix for item IDs)
+          <input maxLength={6} placeholder="e.g. CPR" value={draft.key ?? ''} onChange={(e) => set({ key: e.target.value.toUpperCase() })} />
+        </label>
+        <label>
+          Colour
+          <div className="swatches">
+            {PROJECT_COLORS.map((c) => (
+              <button key={c} type="button" className={`swatch ${draft.color === c ? 'on' : ''}`} style={{ background: c }} onClick={() => set({ color: c })} aria-label={c} />
+            ))}
+          </div>
+        </label>
+        <label>
+          Start date
+          <input type="date" value={draft.startDate ?? ''} onChange={(e) => set({ startDate: e.target.value })} />
+          <span className="hint">Work isn't scheduled before this.</span>
+        </label>
+        <label>
+          Target / due date
+          <input type="date" value={draft.targetDate ?? ''} onChange={(e) => set({ targetDate: e.target.value })} />
+        </label>
+        <label>
+          Status
+          <select value={draft.status} onChange={(e) => set({ status: e.target.value as Project['status'] })}>
+            <option value="active">Active</option>
+            <option value="onhold">On hold (not scheduled)</option>
+            <option value="done">Done</option>
+          </select>
+        </label>
+        <label className="span-2">
+          Description
+          <textarea rows={3} value={draft.description ?? ''} onChange={(e) => set({ description: e.target.value })} />
+        </label>
+      </fieldset>
+
+      {existing && (
+        <div className="sharing">
+          <div className="section-head">
+            <h3>People</h3>
+            <span className="muted small">Editors can add and change items; viewers can only look.</span>
+          </div>
+          <ul className="rows member-rows">
+            {existing.members.map((m) => {
+              const self = m.userId === data.me.id;
+              const canSetAlloc = isOwner || self;
+              return (
+                <li key={m.userId}>
+                  <span className="person">
+                    <Avatar data={data} userId={m.userId} size={28} />
+                    <span>
+                      {m.displayName}
+                      {self && <span className="muted"> (you)</span>}
+                      <div className="small muted">@{m.username}</div>
+                    </span>
+                  </span>
+                  <span className="member-controls">
+                    <label className="alloc" title="Share of this person's time for this project — used in parallel scheduling mode">
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        disabled={!canSetAlloc}
+                        defaultValue={m.allocation}
+                        onBlur={(e) => {
+                          const v = Math.min(100, Math.max(1, Math.round(Number(e.target.value) || 100)));
+                          if (v !== m.allocation) actions.updateMember(existing.id, m.userId, { allocation: v });
+                        }}
+                      />
+                      %
+                    </label>
+                    {m.role === 'owner' ? (
+                      <span className="chip info">Owner</span>
+                    ) : isOwner ? (
+                      <select value={m.role} onChange={(e) => actions.updateMember(existing.id, m.userId, { role: e.target.value as Role })}>
+                        <option value="editor">Editor</option>
+                        <option value="viewer">Viewer</option>
+                      </select>
+                    ) : (
+                      <span className="chip">{m.role === 'editor' ? 'Editor' : 'Viewer'}</span>
+                    )}
+                    {isOwner && m.role !== 'owner' && (
+                      <button className="icon-btn" aria-label={`Remove ${m.displayName}`} onClick={() => confirm(`Remove ${m.displayName} from this project?`) && actions.removeMember(existing.id, m.userId)}>
+                        ×
+                      </button>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+          {isOwner && (
+            <div className="inline-form invite">
+              <input
+                placeholder="Their username"
+                value={invite.username}
+                autoCapitalize="none"
+                autoCorrect="off"
+                onChange={(e) => setInvite({ ...invite, username: e.target.value })}
+                onKeyDown={(e) => e.key === 'Enter' && sendInvite()}
+              />
+              <select value={invite.role} onChange={(e) => setInvite({ ...invite, role: e.target.value as Role })}>
+                <option value="editor">Can edit</option>
+                <option value="viewer">Can view</option>
+              </select>
+              <button className="btn primary" disabled={!invite.username.trim() || invite.busy} onClick={sendInvite}>
+                {invite.busy ? 'Sharing…' : 'Share'}
+              </button>
+            </div>
+          )}
+          {me && me.role !== 'owner' && <p className="hint">Your allocation is yours to set. Only the owner can invite or remove people.</p>}
+        </div>
+      )}
+      {existing?.baseline && (
+        <div className="meta-line">
+          Baseline captured {fmtDate(existing.baseline.capturedAt)} — forecast then was {fmtDate(existing.baseline.endDate)}.
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+export function AccountEditor({ onClose }: { onClose(): void }) {
+  const { data, actions, toast } = useStore();
+  const [name, setName] = useState(data.me.displayName);
+  const [pw, setPw] = useState({ current: '', next: '', confirm: '' });
+  const [busy, setBusy] = useState(false);
+  const pwError = pw.next && pw.next.length < 8 ? 'At least 8 characters' : pw.confirm && pw.next !== pw.confirm ? "Passwords don't match" : '';
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      if (name.trim() && name.trim() !== data.me.displayName) await actions.updateProfile(name.trim());
+      if (pw.next) {
+        await actions.changePassword(pw.current, pw.next);
+        setPw({ current: '', next: '', confirm: '' });
+        toast('Password changed. Other devices were signed out.', 'good');
+      }
+      onClose();
+    } catch {
+      /* toast already shown */
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      title="Account"
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn danger ghost" onClick={() => actions.logout()}>
+            Sign out
+          </button>
+          <span className="spacer" />
+          <button className="btn ghost" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn primary" disabled={busy || !!pwError || (!!pw.next && !pw.current)} onClick={save}>
+            Save
+          </button>
+        </>
+      }
+    >
+      <div className="form-grid">
+        <label className="span-2">
+          Display name
+          <input value={name} onChange={(e) => setName(e.target.value)} />
+          <span className="hint">Signed in as @{data.me.username} — share this username so others can add you to projects.</span>
+        </label>
+        <label className="span-2">
+          Current password
+          <input type="password" autoComplete="current-password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} />
+        </label>
+        <label>
+          New password
+          <input type="password" autoComplete="new-password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} />
+        </label>
+        <label>
+          Confirm new password
+          <input type="password" autoComplete="new-password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} />
+          {pwError && <span className="hint text-bad">{pwError}</span>}
+        </label>
+      </div>
+    </Modal>
+  );
+}
