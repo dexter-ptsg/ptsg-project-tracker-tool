@@ -351,7 +351,7 @@ export function ProjectEditor(props: { id?: string; onClose(): void }) {
                     <span>
                       {m.displayName}
                       {self && <span className="muted"> (you)</span>}
-                      <div className="small muted">@{m.username}</div>
+                      <div className="small muted">{m.username}</div>
                     </span>
                   </span>
                   <span className="member-controls">
@@ -467,7 +467,7 @@ export function AccountEditor({ onClose }: { onClose(): void }) {
         <label className="span-2">
           Display name
           <input value={name} onChange={(e) => setName(e.target.value)} />
-          <span className="hint">Signed in as @{data.me.username} — share this username so others can add you to projects.</span>
+          <span className="hint">Signed in as <strong>{data.me.username}</strong> — that’s the username others enter to share projects with you.</span>
         </label>
         <label className="span-2">
           Current password

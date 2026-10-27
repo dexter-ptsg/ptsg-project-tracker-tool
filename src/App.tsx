@@ -141,7 +141,7 @@ export default function App() {
               <button disabled={offline} onClick={() => { csvInput.current?.click(); closeMenu(); }}>Import items from CSV…</button>
             </div>
           </details>
-          <button className="avatar-btn" onClick={() => setAccountOpen(true)} aria-label="Account" title={`${data.me.displayName} (@${data.me.username})`}>
+          <button className="avatar-btn" onClick={() => setAccountOpen(true)} aria-label="Account" title={`${data.me.displayName} · ${data.me.username}`}>
             <Avatar data={data} userId={data.me.id} size={30} />
           </button>
           <input

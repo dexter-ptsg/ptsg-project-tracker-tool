@@ -43,6 +43,9 @@ const oneOf = <T extends string>(v: unknown, allowed: readonly T[], name: string
   return v as T;
 };
 
+/** Usernames are case-insensitive; a pasted leading "@" (from "@handle" habits) is ignored. */
+const normUser = (v: unknown) => String(v ?? '').trim().replace(/^@+/, '').toLowerCase();
+
 const STATUSES = ['todo', 'doing', 'blocked', 'review', 'done'] as const;
 const TYPES = ['Task', 'Feature', 'Bug', 'Change request', 'Support'] as const;
 const PRIORITIES = ['Low', 'Medium', 'High', 'Critical'] as const;
@@ -294,7 +297,7 @@ export function api() {
   r.get('/auth/config', (_req, res) => res.json({ signupOpen }));
   r.post('/auth/register', rateLimit, h(async (req, res) => {
     if (!signupOpen) throw new HttpError(403, 'Sign-up is disabled on this server');
-    const username = String(req.body?.username ?? '').trim().toLowerCase();
+    const username = normUser(req.body?.username);
     const password = String(req.body?.password ?? '');
     const displayName = str(req.body?.displayName ?? '', 80, 'Name').trim() || username;
     if (!USERNAME_RE.test(username)) throw bad('Username: 3–64 characters — letters, numbers and . _ - @ + (an email address works)');
@@ -305,7 +308,7 @@ export function api() {
     res.json({ ok: true });
   }));
   r.post('/auth/login', rateLimit, h(async (req, res) => {
-    const id = await verifyLogin(String(req.body?.username ?? '').trim().toLowerCase(), String(req.body?.password ?? ''));
+    const id = await verifyLogin(normUser(req.body?.username), String(req.body?.password ?? ''));
     if (!id) throw new HttpError(401, 'Wrong username or password');
     await startSession(req, res, id);
     res.json({ ok: true });
@@ -334,7 +337,7 @@ export function api() {
     res.json({ ok: true });
   }));
   r.get('/users/lookup', h(async (req, res) => {
-    const username = String(req.query.username ?? '').trim().toLowerCase();
+    const username = normUser(req.query.username);
     const u = (await q('SELECT id, username, display_name FROM users WHERE username = $1', [username])).rows[0];
     if (!u) throw new HttpError(404, `No user called "${username}"`);
     res.json({ id: u.id, username: u.username, displayName: u.display_name });
@@ -379,7 +382,7 @@ export function api() {
     const id = uuid(req.params.id);
     await need(req.user.id, id, 'owner');
     const role = oneOf(req.body?.role ?? 'editor', ['editor', 'viewer'] as const, 'role');
-    const username = String(req.body?.username ?? '').trim().toLowerCase();
+    const username = normUser(req.body?.username);
     const u = (await q('SELECT id FROM users WHERE username = $1', [username])).rows[0];
     if (!u) throw new HttpError(404, `No user called "${username}". They need to create an account first.`);
     await q(

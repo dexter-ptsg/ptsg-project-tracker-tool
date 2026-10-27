@@ -13,7 +13,7 @@ try {
 const { migrate, pool, q } = await import('../server/db.js');
 const { register, USERNAME_RE } = await import('../server/auth.js');
 
-const username = (process.argv[2] ?? '').trim().toLowerCase();
+const username = (process.argv[2] ?? '').trim().replace(/^@+/, '').toLowerCase();
 const displayName = (process.argv[3] ?? '').trim();
 const password = process.env.SEED_PASSWORD ?? '';
 if (!USERNAME_RE.test(username)) throw new Error('Invalid username (3–64 chars: letters, numbers, . _ - @ +)');
