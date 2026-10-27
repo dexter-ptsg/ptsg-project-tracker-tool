@@ -1,13 +1,14 @@
 # Push to main → build image → deploy to Cloud Run (europe-west2).
-# One-time setup (service accounts, secret, Artifact Registry, trigger): scripts/setup-cloudbuild.sh
+# One-time setup (database secret + runtime permissions): scripts/setup-cloudbuild.sh
 substitutions:
   _REGION: europe-west2
-  _SERVICE: ptsg-project-tracker
-  _AR_REPO: tracker
+  _SERVICE: project-tracker
+  _AR_REPO: cloud-run-source-deploy
   _SECRET: tracker-database-url
-  _RUNTIME_SA: tracker-runtime
+  # Same identity your other Cloud Run services and triggers use.
+  _RUNTIME_SA: ${PROJECT_NUMBER}-compute@developer.gserviceaccount.com
   # PROJECT:REGION:INSTANCE to use the Cloud SQL connector; empty = DATABASE_URL used as-is.
-  _CLOUDSQL_INSTANCE: ''
+  _CLOUDSQL_INSTANCE: ptsg-dexter-asis-sandbox:europe-west2:ptsg-dexter-sandbox-dev
   _ALLOW_SIGNUP: 'true'
   _IMAGE: ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE}
 
@@ -43,7 +44,7 @@ steps:
         gcloud run deploy "${_SERVICE}" \
           --image "${_IMAGE}:${BUILD_ID}" \
           --region "${_REGION}" \
-          --service-account "${_RUNTIME_SA}@${PROJECT_ID}.iam.gserviceaccount.com" \
+          --service-account "${_RUNTIME_SA}" \
           --allow-unauthenticated \
           --set-secrets "DATABASE_URL=${_SECRET}:latest" \
           --set-env-vars "NODE_ENV=production,ALLOW_SIGNUP=${_ALLOW_SIGNUP}" \
