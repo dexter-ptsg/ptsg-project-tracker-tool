@@ -303,9 +303,6 @@ export function ListView({ ui }: { ui: UI }) {
           <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} /> Show done ({all.length - all.filter((t) => t.status !== 'done').length})
         </label>
         <span className="muted small">{hint}</span>
-        <button className="btn" onClick={() => ui.newTask()}>
-          New item
-        </button>
       </div>
 
       {tasks.length === 0 && groupBy !== 'status' && <Empty>No items match.</Empty>}

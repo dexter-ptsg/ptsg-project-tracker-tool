@@ -115,9 +115,6 @@ export default function App() {
           ))}
         </nav>
         <div className="topbar-right">
-          <button className="btn primary" onClick={() => ui.newTask()} disabled={offline}>
-            New item
-          </button>
           <TimerPill onOpen={() => setView('today')} />
           <ThemeToggle />
           <details className="menu" ref={menu}>
@@ -198,6 +195,20 @@ export default function App() {
               ))}
             </select>
             <input className="pill-input search" type="search" placeholder="Search items" value={search} onChange={(e) => setSearch(e.target.value)} />
+            {view === 'dashboard' && (
+              <button className="btn primary" onClick={() => ui.openProject()} disabled={offline}>
+                New project
+              </button>
+            )}
+            {(view === 'board' || view === 'list') && (
+              <button
+                className="btn primary"
+                onClick={() => ui.newTask()}
+                disabled={offline || !(projectId ? canEdit(projectId) : data.projects.some((p) => canEdit(p.id)))}
+              >
+                New item
+              </button>
+            )}
           </div>
         )}
       </section>

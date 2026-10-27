@@ -225,7 +225,7 @@ textarea { resize: vertical; }
 }
 .hero h1 { font-size: 46px; line-height: 1.07; font-weight: 700; letter-spacing: -0.04em; margin: 0; }
 .hero p { margin: 8px 0 0; font-size: 19px; color: var(--muted); letter-spacing: -0.015em; }
-.hero-controls { display: flex; gap: 10px; flex-wrap: wrap; }
+.hero-controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .pill-input { border-radius: var(--pill); padding: 8px 16px; background: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
 select.pill-input { padding-right: 34px; background-position: right 14px center; }
 .search { width: 220px; }
@@ -521,6 +521,7 @@ select.pill-input { padding-right: 34px; background-position: right 14px center;
   .hero h1 { font-size: 32px; }
   .hero p { font-size: 15px; margin-top: 4px; }
   .hero-controls { width: 100%; display: grid; grid-template-columns: 1fr 1fr; }
+  .hero-controls .btn { grid-column: 1 / -1; justify-content: center; }
   .search { width: 100%; }
   .main { padding-bottom: 28px; }
   /* 16px inputs stop iOS Safari zooming in on focus. */
