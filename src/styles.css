@@ -962,3 +962,14 @@ fieldset:disabled input, fieldset:disabled select, fieldset:disabled textarea { 
   .plan-focus select + .plan-focus-label { margin-left: 0; }
   .plan-focus .btn { grid-column: 1 / -1; }
 }
+
+/* Project tile: allocation strip */
+.alloc-strip { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: -2px; font-size: 12.5px; }
+.alloc-strip.is-queue { opacity: 0.7; }
+.alloc { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.alloc.mine { color: var(--text); }
+.alloc-name { max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.alloc-bar { position: relative; width: 44px; height: 5px; border-radius: var(--pill); background: var(--fill); overflow: hidden; }
+.alloc-bar span { position: absolute; inset: 0 auto 0 0; border-radius: var(--pill); }
+.alloc strong { font-variant-numeric: tabular-nums; font-weight: 600; }
+.alloc-eff { color: var(--warn); font-variant-numeric: tabular-nums; }

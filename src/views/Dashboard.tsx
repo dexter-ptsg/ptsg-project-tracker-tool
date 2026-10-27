@@ -410,6 +410,40 @@ export function Dashboard({ ui }: { ui: UI }) {
   );
 }
 
+/** Who's on the project and what share of their time it gets, at a glance. */
+function Allocation({ p }: { p: Project }) {
+  const { data } = useStore();
+  const parallel = data.settings.scheduleMode === 'allocation';
+  // Allocations are relative weights per person: over 100% in total, each project gets proportionally less.
+  const totalFor = (userId: string) =>
+    data.projects.filter((x) => x.status === 'active').reduce((sum, x) => sum + (x.members.find((m) => m.userId === userId)?.allocation ?? 0), 0);
+  const members = [...p.members].sort((a, b) => +(b.userId === data.me.id) - +(a.userId === data.me.id) || b.allocation - a.allocation);
+  if (!members.length) return null;
+  return (
+    <div
+      className={`alloc-strip ${parallel ? '' : 'is-queue'}`}
+      title={parallel ? 'Share of each person\'s time for this project' : 'Allocations only shape the forecast in parallel scheduling mode; you\'re on a single queue'}
+    >
+      {members.map((m) => {
+        const total = p.status === 'active' ? totalFor(m.userId) : 0;
+        const effective = total > 100 ? Math.round((m.allocation / total) * 100) : null;
+        const me = m.userId === data.me.id;
+        return (
+          <span key={m.userId} className={`alloc ${me ? 'mine' : ''}`} title={effective != null ? `${m.allocation}% of ${total}% allocated in total, so about ${effective}% of their time` : undefined}>
+            <Avatar data={data} userId={m.userId} size={20} />
+            <span className="alloc-name">{me ? 'You' : m.displayName.split(' ')[0]}</span>
+            <span className="alloc-bar">
+              <span style={{ width: `${Math.min(100, effective ?? m.allocation)}%`, background: p.color }} />
+            </span>
+            <strong>{m.allocation}%</strong>
+            {effective != null && <span className="alloc-eff">≈{effective}%</span>}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 function ProjectCard({ p, ui, canEdit, onBaseline }: { p: Project; ui: UI; canEdit: boolean; onBaseline(): void }) {
   const { data, forecast, buffered } = useStore();
   const hpd = data.settings.hoursPerDay;
@@ -429,6 +463,7 @@ function ProjectCard({ p, ui, canEdit, onBaseline }: { p: Project; ui: UI; canEd
         </div>
         <Chip tone={h.tone}>{h.label}</Chip>
       </header>
+      <Allocation p={p} />
       <div className="progress-row">
         <ProgressBar value={pf?.progress ?? 0} color={p.color} marker={pf?.elapsed} />
         <strong>{pct(pf?.progress ?? 0)}</strong>
