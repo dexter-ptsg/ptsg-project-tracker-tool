@@ -10,6 +10,7 @@ import { Timeline } from './views/Timeline';
 import { Availability } from './views/Availability';
 import { PauseIcon, Today, useNow } from './views/Today';
 import { AccountEditor, ProjectEditor, TaskEditor } from './editors';
+import { useTheme } from './theme';
 import { Logo } from './Login';
 import { Avatar, fmtClock } from './ui';
 import { taskKey } from './store';
@@ -118,6 +119,7 @@ export default function App() {
             New item
           </button>
           <TimerPill onOpen={() => setView('today')} />
+          <ThemeToggle />
           <details className="menu" ref={menu}>
             <summary className="btn ghost" aria-label="Data menu">
               ⋯
@@ -248,5 +250,33 @@ function TimerPill({ onOpen }: { onOpen(): void }) {
         <PauseIcon />
       </button>
     </div>
+  );
+}
+
+function ThemeToggle() {
+  const { theme, followsSystem, toggle, followSystem } = useTheme();
+  const next = theme === 'dark' ? 'light' : 'dark';
+  return (
+    <button
+      className="btn ghost theme-btn"
+      onClick={toggle}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        followSystem();
+      }}
+      aria-label={`Switch to ${next} mode`}
+      title={`Switch to ${next} mode${followsSystem ? ' (currently following your system)' : ' · right-click to follow your system'}`}
+    >
+      {theme === 'dark' ? (
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+          <circle cx="12" cy="12" r="4.5" />
+          <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+        </svg>
+      ) : (
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z" />
+        </svg>
+      )}
+    </button>
   );
 }
