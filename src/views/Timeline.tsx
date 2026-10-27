@@ -1,12 +1,30 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Project, Task, UI } from '../types';
-import { addDays, diffDays, dow, fmtDate, parseISO } from '../dates';
-import { filterTasks, taskKey, useStore } from '../store';
+import { addDays, diffDays, dow, fmtDate, parseISO, toISO } from '../dates';
+import { filterTasks, personName, taskKey, useStore } from '../store';
 import { Empty, fmtDuration, fmtEffort } from '../ui';
 
 
-type Zoom = 'day' | 'week' | 'month';
-const DAY_W: Record<Zoom, number> = { day: 28, week: 12, month: 4 };
+type Zoom = 'hour' | 'day' | 'week' | 'month';
+const DAY_W: Record<Exclude<Zoom, 'hour'>, number> = { day: 28, week: 12, month: 4 };
+/** 24h zoom: pixels per hour across the whole day. */
+const HOUR_W = 30;
+const ZOOM_LABEL: Record<Zoom, string> = { hour: '24h', day: 'Day', week: 'Week', month: 'Month' };
+const hourOf = (d: Date) => d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600;
+const timeOf = (d: Date) => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+
+interface Session { taskId: string; userId: string; start: Date; end: Date; running: boolean }
+
+/** Split a session at local midnights so each piece sits inside one day. */
+function* byDay(s: Session) {
+  let from = s.start;
+  while (from < s.end) {
+    const midnight = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 1);
+    const to = s.end < midnight ? s.end : midnight;
+    yield { day: toISO(from), from, to };
+    from = to;
+  }
+}
 // Narrower label column on phones so the bars get the space.
 const labelWidth = () => (typeof window !== 'undefined' && window.matchMedia('(max-width: 720px)').matches ? 140 : 280);
 
@@ -23,13 +41,23 @@ export function Timeline({ ui }: { ui: UI }) {
     return () => window.removeEventListener('resize', onResize);
   }, []);
   const [showDone, setShowDone] = useState(false);
-  const dw = DAY_W[zoom];
+  const hourly = zoom === 'hour';
+  const now = Date.now();
+  const nowDate = new Date(now);
+
+  // Every tracked session on visible items: yours (live from the store) and collaborators'.
+  const sessions: Session[] = [
+    ...data.time.entries.map((e) => ({ taskId: e.taskId, userId: data.me.id, start: e.start, end: e.end })),
+    ...data.time.others,
+  ].map((e) => ({ taskId: e.taskId, userId: e.userId, start: new Date(e.start), end: e.end ? new Date(e.end) : nowDate, running: !e.end }));
+
+  const dw = hourly ? 24 * HOUR_W : DAY_W[zoom];
   // Open scrolled to today (a few days of context on the left) rather than the start of history.
   const scroller = useRef<HTMLDivElement>(null);
   const todayX = useRef(0);
   useEffect(() => {
-    if (scroller.current) scroller.current.scrollLeft = Math.max(0, todayX.current - 4 * dw);
-  }, [dw, ui.projectId]);
+    if (scroller.current) scroller.current.scrollLeft = Math.max(0, todayX.current - (hourly ? dw / 3 : 4 * dw));
+  }, [dw, hourly, ui.projectId]);
 
   const projects = data.projects.filter((p) => !ui.projectId || p.id === ui.projectId);
   const tasks = filterTasks(data, ui);
@@ -58,12 +86,16 @@ export function Timeline({ ui }: { ui: UI }) {
   const n = diffDays(start, end) + 1;
   const days = Array.from({ length: n }, (_, i) => addDays(start, i));
   const x = (d: string) => diffDays(start, d) * dw;
+  /** Exact position of a moment (24h zoom): its day, plus the time of day. */
+  const xAt = (d: Date) => x(toISO(d)) + hourOf(d) * HOUR_W;
   const width = n * dw;
-  todayX.current = x(today);
+  todayX.current = hourly ? xAt(nowDate) : x(today);
 
   const months: { label: string; left: number; width: number }[] = [];
   for (const d of days) {
-    const label = parseISO(d).toLocaleDateString('en-GB', { month: zoom === 'month' ? 'short' : 'long', year: 'numeric' });
+    const label = hourly
+      ? parseISO(d).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+      : parseISO(d).toLocaleDateString('en-GB', { month: zoom === 'month' ? 'short' : 'long', year: 'numeric' });
     const last = months[months.length - 1];
     if (last && last.label === label) last.width += dw;
     else months.push({ label, left: x(d), width: dw });
@@ -84,14 +116,13 @@ export function Timeline({ ui }: { ui: UI }) {
   const clip = (d: string) => (d < start ? start : d);
 
   // Tracked time per item per day: everyone's completed sessions, plus clocks running now.
-  const now = Date.now();
   const workedOn = (taskId: string) => {
     const days = { ...data.time.worked[taskId] };
     for (const r of data.time.running) if (r.taskId === taskId) days[today] = (days[today] ?? 0) + Math.max(0, (now - Date.parse(r.start)) / 1000);
     return days;
   };
 
-  /** What actually happened: a cloudy band for the item's life (added → done, or today), coloured on days with tracked effort. */
+  /** What actually happened: a cloudy band for the item's life (added → done, or today), solid where effort was tracked. */
   const history = (t: Task, color: string) => {
     const days = workedOn(t.id);
     const tracked = Object.values(days).reduce((a, b) => a + b, 0);
@@ -106,13 +137,28 @@ export function Timeline({ ui }: { ui: UI }) {
       ];
       parts.push(<div key="life" className="tl-hist" style={bar(clip(t.createdAt), until)} title={lines.join('\n')} />);
     }
-    for (const [d, secs] of Object.entries(days)) {
-      if (d < start || secs < 60) continue;
-      const share = Math.min(1, secs / 3600 / hpd);
-      parts.push(
-        <div key={d} className="tl-worked" style={{ left: x(d), width: dw, opacity: 0.4 + 0.6 * share }}
-          title={`${fmtDate(d)}: ${fmtDuration(secs)} worked`} />,
-      );
+    if (hourly) {
+      // Each start → pause at its real time of day.
+      for (const s of sessions) {
+        if (s.taskId !== t.id) continue;
+        const secs = (s.end.getTime() - s.start.getTime()) / 1000;
+        if (secs < 60 && !s.running) continue;
+        const tip = `${personName(data, s.userId)}: ${timeOf(s.start)}–${s.running ? 'now' : timeOf(s.end)} · ${fmtDuration(secs)}`;
+        for (const piece of byDay(s)) {
+          if (piece.day < start) continue;
+          const left = xAt(piece.from);
+          const right = toISO(piece.to) === piece.day ? xAt(piece.to) : x(piece.day) + dw; // runs to midnight
+          parts.push(
+            <div key={`${s.start.getTime()}-${s.userId}-${piece.day}`} className={`tl-worked ${s.running ? 'live' : ''}`}
+              style={{ left, width: Math.max(3, right - left) }} title={`${fmtDate(piece.day)}\n${tip}`} />,
+          );
+        }
+      }
+    } else {
+      for (const [d, secs] of Object.entries(days)) {
+        if (d < start || secs < 60) continue;
+        parts.push(<div key={d} className="tl-worked" style={{ left: x(d), width: dw }} title={`${fmtDate(d)}: ${fmtDuration(secs)} worked`} />);
+      }
     }
     return <div className="tl-history" style={{ ['--c' as string]: color }}>{parts}</div>;
   };
@@ -121,9 +167,9 @@ export function Timeline({ ui }: { ui: UI }) {
     <div className="timeline-wrap">
       <div className="toolbar">
         <div className="seg">
-          {(['day', 'week', 'month'] as Zoom[]).map((z) => (
+          {(['hour', 'day', 'week', 'month'] as Zoom[]).map((z) => (
             <button key={z} className={zoom === z ? 'active' : ''} onClick={() => setZoom(z)}>
-              {z[0].toUpperCase() + z.slice(1)}
+              {ZOOM_LABEL[z]}
             </button>
           ))}
         </div>
@@ -132,8 +178,8 @@ export function Timeline({ ui }: { ui: UI }) {
         </label>
         <span className="legend">
           <i className="lg off" /> weekend <i className="lg hol" /> holiday <i className="lg abs" /> leave/absence <i className="lg target" /> target{' '}
-          <i className="lg baseline" /> baseline <i className="lg today" /> today <i className="lg wait" /> open, no effort{' '}
-          <i className="lg worked" /> effort logged
+          <i className="lg baseline" /> baseline <i className="lg today" /> today <i className="lg plan" /> planned{' '}
+          <i className="lg wait" /> open, no effort <i className="lg worked" /> effort logged
         </span>
       </div>
 
@@ -150,7 +196,15 @@ export function Timeline({ ui }: { ui: UI }) {
                 ))}
               </div>
               <div className="tl-days">
-                {zoom !== 'month' &&
+                {hourly &&
+                  days.flatMap((d) =>
+                    Array.from({ length: 24 }, (_, i) => (
+                      <div key={`${d}-${i}`} style={{ left: x(d) + i * HOUR_W, width: HOUR_W }} className={cal.isWorkingDay(d) ? '' : 'muted'}>
+                        {String(i).padStart(2, '0')}
+                      </div>
+                    )),
+                  )}
+                {!hourly && zoom !== 'month' &&
                   days.map((d) =>
                     zoom === 'day' ? (
                       <div key={d} style={{ left: x(d), width: dw }} className={cal.isWorkingDay(d) ? '' : 'muted'}>
@@ -167,11 +221,11 @@ export function Timeline({ ui }: { ui: UI }) {
           </div>
 
           <div className="tl-body">
-            <div className="tl-layer" style={{ left: LABEL_W, width }}>
+            <div className={`tl-layer ${hourly ? 'hourly' : ''}`} style={{ left: LABEL_W, width, ['--hour' as string]: `${HOUR_W}px`, ['--day' as string]: `${dw}px` }}>
               {stripes.map((s) => (
                 <div key={s.d} className={`stripe ${s.cls}`} style={{ left: x(s.d), width: dw }} />
               ))}
-              {today >= start && <div className="today-line" style={{ left: x(today) }} />}
+              {today >= start && <div className="today-line" style={{ left: todayX.current }} />}
             </div>
 
             {rows.map((r) => {
@@ -209,9 +263,8 @@ export function Timeline({ ui }: { ui: UI }) {
                       <div
                         className={`tl-bar ${r.t.status === 'blocked' ? 'blocked' : ''}`}
                         style={{ ...bar(f.start, f.end), borderColor: r.p.color }}
-                        title={`${r.t.title}\n${fmtDate(f.start)} → ${fmtDate(f.end)}\n${fmtEffort(f.remaining, hpd)} remaining of ${fmtEffort(f.hours, hpd)}`}
+                        title={`${r.t.title} (planned)\n${fmtDate(f.start)} → ${fmtDate(f.end)}\n${fmtEffort(f.remaining, hpd)} remaining of ${fmtEffort(f.hours, hpd)} · ${r.t.progress}% done`}
                       >
-                        <div className="tl-fill" style={{ width: `${r.t.progress}%`, background: r.p.color }} />
                         <div className="tl-rest" style={{ background: r.p.color }} />
                       </div>
                     )}

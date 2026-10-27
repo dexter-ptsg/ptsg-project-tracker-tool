@@ -157,12 +157,14 @@ export interface TimeEntry {
 }
 
 export interface TimeData {
-  /** Your own sessions (last ~5 weeks + any running). */
+  /** Your own sessions (last ~60 days + any running). */
   entries: TimeEntry[];
   /** Completed tracked seconds per item: yours and everyone's. */
   totals: Record<string, { mine: number; all: number }>;
   /** Everyone's completed tracked seconds per item per local day (YYYY-MM-DD). */
   worked: Record<string, Record<string, number>>;
+  /** Collaborators' sessions on items you can see (last ~60 days + any running). */
+  others: { taskId: string; userId: string; start: string; end: string | null }[];
   /** Everyone currently clocked in on items you can see. */
   running: { taskId: string; userId: string; start: string }[];
 }

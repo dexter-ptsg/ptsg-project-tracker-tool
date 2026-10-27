@@ -35,7 +35,7 @@ function patchTask(t: Task, patch: Partial<Task>, today: string): Task {
 
 const PROJECT_KEYS = ['key', 'name', 'color', 'description', 'startDate', 'targetDate', 'status', 'baseline'] as const;
 
-const withTimeDefaults = (t?: Partial<TimeData>): TimeData => ({ entries: [], totals: {}, running: [], worked: {}, ...t });
+const withTimeDefaults = (t?: Partial<TimeData>): TimeData => ({ entries: [], totals: {}, running: [], worked: {}, others: [], ...t });
 
 function readCache(): AppData | null {
   try {

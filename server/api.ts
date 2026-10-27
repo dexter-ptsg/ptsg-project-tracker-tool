@@ -228,11 +228,17 @@ async function workspace(userId: string, tz = 'Europe/London') {
     [extIds],
   )).rows;
 
-  // Time tracking: my recent entries, totals per item (mine vs everyone), and who's clocked in right now.
+  // Time tracking: my recent entries, collaborators' recent sessions, totals per item (mine vs everyone), and who's clocked in right now.
   const taskIds = tasks.map((t) => t.id);
   const entries = (await q(
     `SELECT id, task_id, started_at, ended_at FROM time_entries
-      WHERE user_id = $1 AND task_id = ANY($2::uuid[]) AND (started_at > now() - interval '35 days' OR ended_at IS NULL)
+      WHERE user_id = $1 AND task_id = ANY($2::uuid[]) AND (started_at > now() - interval '60 days' OR ended_at IS NULL)
+      ORDER BY started_at`,
+    [userId, taskIds],
+  )).rows;
+  const others = (await q(
+    `SELECT task_id, user_id, started_at, ended_at FROM time_entries
+      WHERE user_id <> $1 AND task_id = ANY($2::uuid[]) AND (started_at > now() - interval '60 days' OR ended_at IS NULL)
       ORDER BY started_at`,
     [userId, taskIds],
   )).rows;
@@ -288,6 +294,7 @@ async function workspace(userId: string, tz = 'Europe/London') {
       entries: entries.map((e) => ({ id: e.id, taskId: e.task_id, start: e.started_at, end: e.ended_at })),
       totals: totalsOut,
       worked,
+      others: others.map((e) => ({ taskId: e.task_id, userId: e.user_id, start: e.started_at, end: e.ended_at })),
       running: running.map((r) => ({ taskId: r.task_id, userId: r.user_id, start: r.started_at })),
     },
     external: {

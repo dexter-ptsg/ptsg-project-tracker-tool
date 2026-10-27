@@ -884,3 +884,13 @@ fieldset:disabled input, fieldset:disabled select, fieldset:disabled textarea { 
 .tl-bar { z-index: 1; }
 .lg.wait { background: color-mix(in srgb, var(--accent) 30%, transparent); filter: blur(1px); }
 .lg.worked { background: var(--accent); }
+
+/* 24h zoom: hour gridlines, a firmer line at each day boundary; a running session breathes */
+.tl-layer.hourly {
+  background:
+    repeating-linear-gradient(90deg, var(--hairline-strong) 0 1px, transparent 1px var(--day)),
+    repeating-linear-gradient(90deg, var(--hairline) 0 1px, transparent 1px var(--hour));
+}
+.tl-worked.live { animation: live-pulse 1.6s ease-in-out infinite; }
+@keyframes live-pulse { 50% { opacity: 0.55; } }
+.lg.plan { background: color-mix(in srgb, var(--accent) 38%, transparent); }
