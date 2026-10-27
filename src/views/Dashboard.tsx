@@ -8,6 +8,7 @@ import { Avatar, AvatarStack, Chip, Empty, fmtEffort, fmtVariance, healthOf, pct
 import { ColumnChart, LineChart, Series } from '../charts';
 import { buildInsights, snapshotAt } from '../insights';
 import { sampleBulk } from '../seed';
+import { PeopleMenu } from '../PeopleMenu';
 
 const TONE_LABEL = { bad: 'Risk', warn: 'Watch', info: 'Note', good: 'Good' } as const;
 
@@ -492,7 +493,7 @@ function ProjectCard({ p, ui, canEdit, onBaseline }: { p: Project; ui: UI; canEd
         )}
         <span className="spacer" />
         {pf?.blockedCount ? <Chip tone="bad">{pf.blockedCount} blocked</Chip> : null}
-        {p.members.length > 1 && <AvatarStack data={data} ids={p.members.map((m) => m.userId)} />}
+        <PeopleMenu project={p} />
       </footer>
     </article>
   );

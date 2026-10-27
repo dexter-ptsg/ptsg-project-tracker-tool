@@ -686,3 +686,73 @@ fieldset:disabled input, fieldset:disabled select, fieldset:disabled textarea { 
   .offline-bar { width: calc(100% - 32px); }
   .member-rows li { flex-wrap: wrap; }
 }
+
+/* ───────────────────────── List drag & drop ───────────────────────── */
+.grip-cell { width: 34px; padding-right: 0 !important; }
+.grip {
+  display: inline-grid; place-items: center; width: 22px; height: 28px; border: 0; border-radius: 6px; background: none; padding: 0;
+  color: var(--faint); fill: currentColor; cursor: grab; touch-action: none; opacity: 0.55; transition: opacity 0.15s, background 0.15s;
+}
+.table tbody tr:hover .grip, .grip:focus-visible { opacity: 1; }
+.grip:hover:not(:disabled) { background: var(--fill-hover); color: var(--text); }
+.grip:disabled { cursor: default; opacity: 0.2; }
+.grip.active { opacity: 1; color: var(--accent); cursor: grabbing; }
+.table tbody tr { position: relative; background: transparent; }
+/* Placeholder: keeps its height so rows below don't jump; content hidden behind a soft slot. */
+.table tbody tr.row-placeholder > td { visibility: hidden; }
+.table tbody tr.row-placeholder { background: var(--fill-hover); box-shadow: inset 0 0 0 1.5px var(--hairline-strong); }
+.table-wrap.is-dragging tbody tr:hover { background: transparent; }
+.table-wrap.is-dragging { overflow: visible; }
+.table tbody.drop-over { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+.drop-empty td { padding: 14px 10px !important; text-align: center; color: var(--faint); font-size: 12px; }
+.row-float {
+  display: flex; align-items: center; gap: 12px; height: 100%; min-height: 44px; padding: 0 14px 0 8px; cursor: grabbing;
+  background: var(--glass-solid); border: 1px solid var(--hairline); border-left: 3px solid; border-radius: var(--r-sm);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08), 0 16px 36px -8px rgba(0, 0, 0, 0.28); transform: scale(1.015);
+  -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
+}
+.row-float-title { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-chip.st-todo { background: var(--fill); color: var(--muted); }
+.st-chip.st-review { color: #8944ab; background: rgba(175, 82, 222, 0.12); }
+.finish-cell { display: inline-flex; align-items: center; gap: 8px; }
+.grp-blocked h3 { border-left-color: var(--bad) !important; }
+.grp-doing h3 { border-left-color: var(--accent) !important; }
+.grp-review h3 { border-left-color: #af52de !important; }
+.grp-done h3 { border-left-color: var(--good) !important; }
+
+/* ───────────────────────── People popover on project tiles ───────────────────────── */
+.project-card { overflow: visible; }
+.project-card:has(.people-pop) { z-index: 6; }
+.project-card:has(.people-pop):hover { transform: none; }
+.people-menu { position: relative; }
+.people-trigger {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px 3px 4px; border: 0; border-radius: var(--pill);
+  background: transparent; cursor: pointer; transition: background 0.15s;
+}
+.people-trigger:hover, .people-trigger.open { background: var(--fill-hover); }
+.people-plus {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-size: 15px; line-height: 1;
+  color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 2px var(--glass-solid);
+}
+.people-pop {
+  position: absolute; right: 0; bottom: calc(100% + 10px); width: 320px; max-width: calc(100vw - 32px); padding: 14px; z-index: 20;
+  border-radius: var(--r-md); background: var(--glass-solid); border: 1px solid var(--hairline); box-shadow: var(--shadow-lg);
+  -webkit-backdrop-filter: saturate(180%) blur(30px); backdrop-filter: saturate(180%) blur(30px);
+  animation: pop 0.18s cubic-bezier(0.2, 0.9, 0.3, 1.1); text-align: left;
+}
+.people-pop-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px; }
+.people-list { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow-y: auto; }
+.people-list li { display: flex; align-items: center; gap: 10px; padding: 6px 4px; border-radius: 8px; }
+.people-list li:hover { background: var(--fill); }
+.people-name { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 13px; line-height: 1.3; }
+.people-name .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.role-select { padding: 3px 26px 3px 8px; font-size: 12px; border-radius: var(--pill); background-position: right 9px center; }
+.people-invite { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--hairline); }
+.people-invite-row { display: flex; gap: 8px; }
+.people-invite-row select { flex: 1; }
+.people-invite .hint, .people-note { margin: 0; }
+
+@media (max-width: 720px) {
+  .people-pop { position: fixed; left: 16px; right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); width: auto; max-width: none; }
+  .grip { opacity: 1; }
+}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   closestCenter, CollisionDetection, DndContext, DragEndEvent, DragOverEvent, DragOverlay, DragStartEvent, DropAnimation,
   getFirstCollision, KeyboardSensor, MeasuringStrategy, MouseSensor, pointerWithin, rectIntersection, TouchSensor,
@@ -239,7 +240,8 @@ export function Board({ ui }: { ui: UI }) {
           />
         ))}
       </div>
-      <DragOverlay dropAnimation={dropAnimation}>{active ? <TaskCard task={active} overlay /> : null}</DragOverlay>
+      {/* Portal to <body>: glass panels (backdrop-filter) would otherwise become the containing block for the fixed overlay. */}
+      {createPortal(<DragOverlay dropAnimation={dropAnimation}>{active ? <TaskCard task={active} overlay /> : null}</DragOverlay>, document.body)}
     </DndContext>
   );
 }
