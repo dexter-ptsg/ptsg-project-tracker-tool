@@ -91,28 +91,20 @@ export function Timeline({ ui }: { ui: UI }) {
     return days;
   };
 
-  /** What actually happened: waiting since it was added, in flight once started, darker on days with tracked work. */
+  /** What actually happened: a cloudy band for the item's life (added → done, or today), coloured on days with tracked effort. */
   const history = (t: Task, color: string) => {
     const days = workedOn(t.id);
     const tracked = Object.values(days).reduce((a, b) => a + b, 0);
+    const worked = Object.values(days).filter((secs) => secs >= 60).length;
     const until = t.doneAt ?? today;
-    const waitEnd = t.startedAt ? addDays(t.startedAt, -1) : today;
     const parts = [];
-    if (t.createdAt <= waitEnd && waitEnd >= start) {
-      const n = diffDays(t.createdAt, waitEnd) + 1;
-      parts.push(
-        <div key="wait" className="tl-hist wait" style={bar(clip(t.createdAt), waitEnd)}
-          title={`Added ${fmtDate(t.createdAt)}
-${t.startedAt ? `Waited ${n} day${n === 1 ? '' : 's'} before starting` : `Not started yet (${n} day${n === 1 ? '' : 's'} so far)`}`} />,
-      );
-    }
-    if (t.startedAt && t.startedAt <= until && until >= start) {
-      const n = diffDays(t.startedAt, until) + 1;
-      parts.push(
-        <div key="flight" className="tl-hist flight" style={bar(clip(t.startedAt), until)}
-          title={`Started ${fmtDate(t.startedAt)}${t.doneAt ? ` · done ${fmtDate(t.doneAt)}` : ''}
-${n} day${n === 1 ? '' : 's'} ${t.doneAt ? 'from start to done' : 'in progress'} · ${fmtDuration(tracked)} tracked`} />,
-      );
+    if (t.createdAt <= until && until >= start) {
+      const span = diffDays(t.createdAt, until) + 1;
+      const lines = [
+        `Added ${fmtDate(t.createdAt)}${t.startedAt ? ` · started ${fmtDate(t.startedAt)}` : ''}${t.doneAt ? ` · done ${fmtDate(t.doneAt)}` : ''}`,
+        `${fmtDuration(tracked)} tracked on ${worked} of ${span} day${span === 1 ? '' : 's'}`,
+      ];
+      parts.push(<div key="life" className="tl-hist" style={bar(clip(t.createdAt), until)} title={lines.join('\n')} />);
     }
     for (const [d, secs] of Object.entries(days)) {
       if (d < start || secs < 60) continue;
@@ -140,8 +132,8 @@ ${n} day${n === 1 ? '' : 's'} ${t.doneAt ? 'from start to done' : 'in progress'}
         </label>
         <span className="legend">
           <i className="lg off" /> weekend <i className="lg hol" /> holiday <i className="lg abs" /> leave/absence <i className="lg target" /> target{' '}
-          <i className="lg baseline" /> baseline <i className="lg today" /> today <i className="lg wait" /> waiting{' '}
-          <i className="lg flight" /> in progress <i className="lg worked" /> time tracked
+          <i className="lg baseline" /> baseline <i className="lg today" /> today <i className="lg wait" /> open, no effort{' '}
+          <i className="lg worked" /> effort logged
         </span>
       </div>
 
