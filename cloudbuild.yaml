@@ -1,0 +1,56 @@
+# Push to main → build image → deploy to Cloud Run (europe-west2).
+# One-time setup (service accounts, secret, Artifact Registry, trigger): scripts/setup-cloudbuild.sh
+substitutions:
+  _REGION: europe-west2
+  _SERVICE: ptsg-project-tracker
+  _AR_REPO: tracker
+  _SECRET: tracker-database-url
+  _RUNTIME_SA: tracker-runtime
+  # PROJECT:REGION:INSTANCE to use the Cloud SQL connector; empty = DATABASE_URL used as-is.
+  _CLOUDSQL_INSTANCE: ''
+  _ALLOW_SIGNUP: 'true'
+  _IMAGE: ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE}
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+  dynamicSubstitutions: true
+  substitutionOption: ALLOW_LOOSE
+
+steps:
+  # Reuse layers from the last image so dependency installs are cached.
+  - id: pull-cache
+    name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    args: ['-c', 'docker pull ${_IMAGE}:latest || true']
+
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    args: ['build', '--cache-from', '${_IMAGE}:latest', '-t', '${_IMAGE}:${BUILD_ID}', '-t', '${_IMAGE}:latest', '.']
+
+  - id: push
+    name: gcr.io/cloud-builders/docker
+    args: ['push', '--all-tags', '${_IMAGE}']
+
+  - id: deploy
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        extra=()
+        if [ -n "${_CLOUDSQL_INSTANCE}" ]; then extra+=(--add-cloudsql-instances "${_CLOUDSQL_INSTANCE}"); fi
+        gcloud run deploy "${_SERVICE}" \
+          --image "${_IMAGE}:${BUILD_ID}" \
+          --region "${_REGION}" \
+          --service-account "${_RUNTIME_SA}@${PROJECT_ID}.iam.gserviceaccount.com" \
+          --allow-unauthenticated \
+          --set-secrets "DATABASE_URL=${_SECRET}:latest" \
+          --set-env-vars "NODE_ENV=production,ALLOW_SIGNUP=${_ALLOW_SIGNUP}" \
+          --cpu 1 --memory 512Mi --min-instances 0 --max-instances 3 --concurrency 80 --timeout 60 \
+          "$${extra[@]}"
+        gcloud run services describe "${_SERVICE}" --region "${_REGION}" --format 'value(status.url)'
+
+images:
+  - ${_IMAGE}:${BUILD_ID}
+  - ${_IMAGE}:latest

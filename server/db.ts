@@ -136,6 +136,14 @@ CREATE TABLE IF NOT EXISTS snapshots (
 );
 `;
 
+/** Idempotent schema setup. The advisory lock stops parallel instances (e.g. Cloud Run scale-out) racing. */
 export async function migrate() {
-  await pool.query(SCHEMA);
+  const c = await pool.connect();
+  try {
+    await c.query('SELECT pg_advisory_lock(727274001)');
+    await c.query(SCHEMA);
+  } finally {
+    await c.query('SELECT pg_advisory_unlock(727274001)').catch(() => {});
+    c.release();
+  }
 }

@@ -1,0 +1,10 @@
+# Never upload local secrets or build output to Cloud Build.
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+node_modules
+dist
+dist-server
+*.log

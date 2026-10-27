@@ -14,6 +14,27 @@ Tables are created automatically when the server starts. Accounts are username a
 
 **Production:** `npm run build`, then `npm start`. Express serves the API and the built app on `PORT` (default 3000). Put it behind HTTPS (Azure App Service, Render, Fly, a VM with nginx, etc.). The session cookie is marked `Secure` automatically when the request arrives over HTTPS.
 
+### Cloud Run via Cloud Build trigger (europe-west2)
+
+Every push to `main` runs [cloudbuild.yaml](cloudbuild.yaml). It builds the [Dockerfile](Dockerfile), pushes the image to Artifact Registry (`tracker` repo) and deploys the `ptsg-project-tracker` Cloud Run service.
+
+**One-time setup:**
+
+1. **Connect the GitHub repo.** In the console go to Cloud Build → Repositories → **2nd gen**, region **europe-west2**. Choose *Create host connection* → GitHub, then *Link repository*. Note the connection name.
+2. **Run the setup script** (needs `.env` with `DATABASE_URL` locally):
+   ```bash
+   gcloud auth login && gcloud config set project ptsg-dexter-asis-sandbox
+   CONNECTION=<connection-name> CLOUDSQL_INSTANCE=<project>:europe-west2:<instance> bash scripts/setup-cloudbuild.sh
+   ```
+   It's safe to re-run. It creates:
+   - the `tracker-runtime` (Cloud Run) and `tracker-deployer` (trigger) service accounts, with only the roles they need
+   - the Artifact Registry repo
+   - the `tracker-database-url` secret, read from `.env` and never printed
+   - the push-to-`main` trigger
+3. **Deploy:** push to `main`, or run `gcloud builds triggers run ptsg-project-tracker-main --region europe-west2 --branch main`.
+
+With `CLOUDSQL_INSTANCE`, the secret uses the Cloud SQL connector socket, so traffic is encrypted and no IP allow-list is needed. Without it, `DATABASE_URL` is used as-is, and the database must accept connections from Cloud Run. Update the secret with `UPDATE_SECRET=1 bash scripts/setup-cloudbuild.sh`. Trigger substitutions (`_ALLOW_SIGNUP`, `_CLOUDSQL_INSTANCE`, …) can be edited in the console.
+
 | Env var | |
 |---|---|
 | `DATABASE_URL` | **Required.** Postgres connection string. Add `?sslmode=require` for most hosted databases. |
