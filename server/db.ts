@@ -125,6 +125,18 @@ CREATE TABLE IF NOT EXISTS absences (
   note text NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS absences_user_idx ON absences(user_id);
+CREATE TABLE IF NOT EXISTS time_entries (
+  id uuid PRIMARY KEY,
+  task_id uuid NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  started_at timestamptz NOT NULL,
+  ended_at timestamptz,
+  CHECK (ended_at IS NULL OR ended_at >= started_at)
+);
+CREATE INDEX IF NOT EXISTS time_user_idx ON time_entries(user_id, started_at);
+CREATE INDEX IF NOT EXISTS time_task_idx ON time_entries(task_id);
+-- At most one running clock per person.
+CREATE UNIQUE INDEX IF NOT EXISTS time_one_running_idx ON time_entries(user_id) WHERE ended_at IS NULL;
 CREATE TABLE IF NOT EXISTS snapshots (
   project_id uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   date date NOT NULL,

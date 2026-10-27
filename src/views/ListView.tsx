@@ -10,8 +10,8 @@ import { CSS } from '@dnd-kit/utilities';
 import type { Status, Task, UI } from '../types';
 import { STATUS_LABEL, STATUSES } from '../types';
 import { fmtShort } from '../dates';
-import { filterTasks, taskKey, useStore } from '../store';
-import { Avatar, Chip, Empty, fmtEffort, ProgressBar } from '../ui';
+import { filterTasks, taskKey, trackedSeconds, useStore } from '../store';
+import { Avatar, Chip, Empty, fmtDuration, fmtEffort, ProgressBar } from '../ui';
 
 type GroupBy = 'project' | 'status' | 'none';
 interface Group {
@@ -83,6 +83,9 @@ function Row({ t, disabled, onOpen }: { t: Task; disabled: boolean; onOpen(): vo
         <span className={`prio prio-${t.priority.toLowerCase()}`}>{t.priority}</span>
       </td>
       <td className="num">{fmtEffort(f?.hours ?? 0, hpd)}</td>
+      <td className="num">
+        <ActualCell secs={trackedSeconds(data.time, t.id, 'all', data.me.id)} estimateHours={f?.hours ?? 0} />
+      </td>
       <td className="progress-cell">
         <ProgressBar value={t.progress / 100} />
         <span className="small">{t.progress}%</span>
@@ -96,6 +99,18 @@ function Row({ t, disabled, onOpen }: { t: Task; disabled: boolean; onOpen(): vo
         </span>
       </td>
     </tr>
+  );
+}
+
+/** Tracked time, coloured against the estimate. */
+function ActualCell({ secs, estimateHours }: { secs: number; estimateHours: number }) {
+  if (secs < 60) return <span className="muted">—</span>;
+  const ratio = estimateHours > 0 ? secs / (estimateHours * 3600) : 0;
+  const tone = ratio > 1 ? 'text-bad' : ratio > 0.85 ? 'text-warn' : '';
+  return (
+    <span className={tone} title={estimateHours > 0 ? `${Math.round(ratio * 100)}% of estimate` : 'No estimate'}>
+      {fmtDuration(secs)}
+    </span>
   );
 }
 
@@ -131,7 +146,7 @@ function GroupBody({ id, ids, byId, canEdit, ui, over, emptyText }: {
         })}
         {ids.length === 0 && (
           <tr className="drop-empty">
-            <td colSpan={11}>{emptyText}</td>
+            <td colSpan={12}>{emptyText}</td>
           </tr>
         )}
       </tbody>
@@ -325,6 +340,7 @@ export function ListView({ ui }: { ui: UI }) {
                       <th>Status</th>
                       <th>Priority</th>
                       <th className="num">Estimate</th>
+                      <th className="num">Actual</th>
                       <th>Progress</th>
                       <th className="num">Remaining</th>
                       <th>Start</th>

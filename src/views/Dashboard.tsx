@@ -4,10 +4,11 @@ import { STATUS_LABEL } from '../types';
 import { BurnPoint, makeCalendar, workingDaysDiff } from '../forecast';
 import { addDays, diffDays, dow, fmtDate, fmtShort, startOfWeek } from '../dates';
 import { filterTasks, personName, taskKey, useStore } from '../store';
-import { Avatar, AvatarStack, Chip, Empty, fmtEffort, fmtVariance, healthOf, pct, ProgressBar, StatusIcon, Tone } from '../ui';
+import { Avatar, AvatarStack, Chip, Empty, fmtDuration, fmtEffort, fmtVariance, healthOf, pct, ProgressBar, StatusIcon, Tone } from '../ui';
 import { ColumnChart, LineChart, Series } from '../charts';
 import { buildInsights, snapshotAt } from '../insights';
 import { sampleBulk } from '../seed';
+import { estimateStats } from '../estimates';
 import { PeopleMenu } from '../PeopleMenu';
 
 const TONE_LABEL = { bad: 'Risk', warn: 'Watch', info: 'Note', good: 'Good' } as const;
@@ -306,6 +307,8 @@ export function Dashboard({ ui }: { ui: UI }) {
         />
       </section>
 
+      <EstimateAccuracy projectIds={projects.map((p) => p.id)} ui={ui} />
+
       <section>
         <div className="section-head">
           <h2>Projects</h2>
@@ -496,5 +499,89 @@ function ProjectCard({ p, ui, canEdit, onBaseline }: { p: Project; ui: UI; canEd
         <PeopleMenu project={p} />
       </footer>
     </article>
+  );
+}
+
+/** Estimate vs actual on finished items, so future estimates (and the buffer) can be calibrated. */
+function EstimateAccuracy({ projectIds, ui }: { projectIds: string[]; ui: UI }) {
+  const { data, forecast, actions } = useStore();
+  const ids = new Set(projectIds);
+  const s = estimateStats(data, forecast, (t) => ids.has(t.projectId));
+  const pctOff = s.ratio != null ? Math.round((s.ratio - 1) * 100) : 0;
+  const maxRatio = Math.max(1.5, ...s.byType.map((b) => b.ratio));
+  const suggest = s.suggestedContingency != null && Math.abs(s.suggestedContingency - data.settings.contingency) >= 10 ? s.suggestedContingency : null;
+
+  return (
+    <section className="panel">
+      <div className="section-head">
+        <h2>Estimate vs actual</h2>
+        <span className="muted small">Finished items with tracked time</span>
+      </div>
+      {s.count === 0 ? (
+        <Empty>Use the clock on the Today view. Once tracked items are finished, you'll see how actual time compares with your estimates.</Empty>
+      ) : (
+        <div className="accuracy">
+          <div className="accuracy-headline">
+            <div className={`accuracy-ratio ${pctOff > 10 ? 'text-bad' : pctOff < -10 ? 'text-good' : ''}`}>{s.ratio!.toFixed(2)}×</div>
+            <div>
+              <div className="accuracy-text">
+                {pctOff > 0 ? `Items took ${pctOff}% longer than estimated` : pctOff < 0 ? `Items came in ${-pctOff}% under estimate` : 'Spot on — actuals match estimates'}
+              </div>
+              <div className="small muted">
+                {s.count} item{s.count === 1 ? '' : 's'} · {fmtDuration(s.actualSecs)} tracked vs {fmtDuration(s.estimateSecs)} estimated
+                {s.onOrUnder != null && ` · ${pct(s.onOrUnder)} on or under estimate`}
+              </div>
+              {suggest != null && (
+                <div className="accuracy-suggest">
+                  Your buffer is {data.settings.contingency}%; your track record suggests about {suggest}%.
+                  <button className="btn ghost" onClick={() => actions.updateSettings({ contingency: suggest })}>
+                    Use {suggest}%
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+          <div className="accuracy-cols">
+            <div>
+              <div className="label">By type (actual ÷ estimate)</div>
+              <ul className="ratio-bars">
+                {s.byType.map((b) => (
+                  <li key={b.type} title={`${b.count} item${b.count === 1 ? '' : 's'}`}>
+                    <span className="ratio-name">{b.type}</span>
+                    <span className="ratio-track">
+                      <span className={`ratio-fill ${b.ratio > 1 ? 'over' : ''}`} style={{ width: `${(b.ratio / maxRatio) * 100}%` }} />
+                      <span className="ratio-one" style={{ left: `${(1 / maxRatio) * 100}%` }} title="Estimate" />
+                    </span>
+                    <span className="ratio-val">{b.ratio.toFixed(2)}×</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <div className="label">Biggest overruns</div>
+              {s.worst.length === 0 ? (
+                <p className="small muted">None — everything finished within its estimate.</p>
+              ) : (
+                <ul className="rows">
+                  {s.worst.map((w) => (
+                    <li key={w.task.id} onClick={() => ui.openTask(w.task.id)}>
+                      <div className="next-title">
+                        <span className="key">{taskKey(w.task, data)}</span> {w.task.title}
+                      </div>
+                      <div className="right small">
+                        <span className="text-bad">+{Math.round((w.ratio - 1) * 100)}%</span>
+                        <div className="muted">
+                          {fmtDuration(w.actualSecs)} / {fmtDuration(w.estimateSecs)}
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }

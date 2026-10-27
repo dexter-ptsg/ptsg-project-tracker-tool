@@ -1,5 +1,5 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import type { Absence, AppData, Holiday, Member, Project, Role, Settings, Snapshot, Task, UI } from './types';
+import type { Absence, AppData, Holiday, Member, Project, Role, Settings, Snapshot, Status, Task, TimeData, TimeEntry, UI } from './types';
 import { Calendar, computeForecast, Forecast, makeCalendar } from './forecast';
 import { todayISO } from './dates';
 import { api, ApiError, uuid } from './api';
@@ -38,7 +38,9 @@ const PROJECT_KEYS = ['key', 'name', 'color', 'description', 'startDate', 'targe
 function readCache(): AppData | null {
   try {
     const raw = localStorage.getItem(CACHE_KEY);
-    return raw ? (JSON.parse(raw) as AppData) : null;
+    if (!raw) return null;
+    const d = JSON.parse(raw) as AppData;
+    return { ...d, time: d.time ?? { entries: [], totals: {}, running: [] } };
   } catch {
     return null;
   }
@@ -187,6 +189,39 @@ function useActionsFor(
         this.updateTask(b, { rank: ta.rank });
       },
 
+      // ── time tracking ──
+      /** Start the clock on an item (pausing whatever was running). To do / review items move to In progress. */
+      startTimer(taskId: string) {
+        const now = new Date().toISOString();
+        const id = uuid();
+        const d = cur();
+        const task = d.tasks.find((t) => t.id === taskId);
+        setData((x) => ({ ...x, time: closeRunning(x.time, x.me.id, now, { id, taskId, start: now, end: null }) }));
+        send('POST', '/timer/start', { id, taskId, startedAt: now });
+        if (task && (task.status === 'todo' || task.status === 'review')) this.updateTask(taskId, { status: 'doing' });
+      },
+      pauseTimer() {
+        const now = new Date().toISOString();
+        setData((x) => ({ ...x, time: closeRunning(x.time, x.me.id, now) }));
+        send('POST', '/timer/stop', { endedAt: now });
+      },
+      /** Stop the clock (if it's on this item) and record the outcome. */
+      finishItem(taskId: string, outcome: { status: Status; progress: number }) {
+        const running = cur().time.entries.find((e) => !e.end);
+        if (running?.taskId === taskId) this.pauseTimer();
+        this.updateTask(taskId, outcome.status === 'done' ? { status: 'done' } : { status: outcome.status, progress: outcome.progress });
+      },
+      deleteTimeEntry(id: string) {
+        setData((x) => {
+          const e = x.time.entries.find((y) => y.id === id);
+          const secs = e?.end ? (Date.parse(e.end) - Date.parse(e.start)) / 1000 : 0;
+          const totals = { ...x.time.totals };
+          if (e && totals[e.taskId]) totals[e.taskId] = { mine: totals[e.taskId].mine - secs, all: totals[e.taskId].all - secs };
+          return { ...x, time: { ...x.time, entries: x.time.entries.filter((y) => y.id !== id), totals } };
+        });
+        send('DELETE', `/time-entries/${id}`);
+      },
+
       addHolidays(list: Omit<Holiday, 'id'>[]) {
         const have = new Set(cur().holidays.map((h) => h.date));
         const add = list.filter((h) => !have.has(h.date)).map((h) => ({ ...h, id: uuid() }));
@@ -220,6 +255,33 @@ function useActionsFor(
       },
     };
   }, [setData, dataRef, today, send, reload, forecastRef]);
+}
+
+/** End my running entry at `at` (adding its duration to totals), optionally starting `next`. */
+function closeRunning(time: TimeData, me: string, at: string, next?: TimeEntry): TimeData {
+  const totals = { ...time.totals };
+  const entries = time.entries.map((e) => {
+    if (e.end) return e;
+    const secs = Math.max(0, (Date.parse(at) - Date.parse(e.start)) / 1000);
+    const t = totals[e.taskId] ?? { mine: 0, all: 0 };
+    totals[e.taskId] = { mine: t.mine + secs, all: t.all + secs };
+    return { ...e, end: at };
+  });
+  const running = time.running.filter((r) => r.userId !== me);
+  if (next) {
+    entries.push(next);
+    running.push({ taskId: next.taskId, userId: me, start: next.start });
+  }
+  return { entries, totals, running };
+}
+
+/** Seconds tracked on an item: completed totals + any running session (mine, or everyone's). */
+export function trackedSeconds(time: TimeData, taskId: string, scope: 'mine' | 'all', meId: string, now = Date.now()): number {
+  const base = time.totals[taskId]?.[scope] ?? 0;
+  const live = time.running
+    .filter((r) => r.taskId === taskId && (scope === 'all' || r.userId === meId))
+    .reduce((s, r) => s + Math.max(0, (now - Date.parse(r.start)) / 1000), 0);
+  return base + live;
 }
 
 function pickProject(p: Partial<Project>) {
@@ -355,7 +417,9 @@ export function StoreProvider({ children, signedOut }: { children: ReactNode; si
     if (!data) return null;
     const meAsPerson = { ...data.me, settings: data.settings, holidays: data.holidays, absences: data.absences };
     const others = data.people.filter((p) => p.id !== data.me.id);
-    return { ...data, people: [meAsPerson, ...others] };
+    // Offline caches from before time tracking existed have no `time`.
+    const time = data.time ?? { entries: [], totals: {}, running: [] };
+    return { ...data, time, people: [meAsPerson, ...others] };
   }, [data]);
 
   const cal = useMemo(() => (resolved ? makeCalendar(resolved) : null), [resolved]);

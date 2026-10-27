@@ -148,8 +148,26 @@ export interface ExternalProject {
   allocations: Record<string, number>;
 }
 
+/** A tracked work session. end = null while the clock is running. */
+export interface TimeEntry {
+  id: string;
+  taskId: string;
+  start: string;
+  end: string | null;
+}
+
+export interface TimeData {
+  /** Your own sessions (last ~5 weeks + any running). */
+  entries: TimeEntry[];
+  /** Completed tracked seconds per item: yours and everyone's. */
+  totals: Record<string, { mine: number; all: number }>;
+  /** Everyone currently clocked in on items you can see. */
+  running: { taskId: string; userId: string; start: string }[];
+}
+
 export interface AppData {
   me: User;
+  time: TimeData;
   /** Your own calendar (shortcuts into people[me]). */
   settings: Settings;
   holidays: Holiday[];

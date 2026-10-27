@@ -162,6 +162,38 @@ export const TaskCard = forwardRef<HTMLDivElement, { task: Task; onOpen?(): void
   },
 );
 
+/** 1h 05m / 12m / 0m */
+export function fmtDuration(secs: number): string {
+  const m = Math.floor(Math.max(0, secs) / 60);
+  const h = Math.floor(m / 60);
+  return h ? `${h}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`;
+}
+/** 01:05:23 — for a ticking clock. */
+export function fmtClock(secs: number): string {
+  const s = Math.floor(Math.max(0, secs));
+  return [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60].map((n) => String(n).padStart(2, '0')).join(':');
+}
+
+/** Actual time against the estimate. The marker is the estimate; past it the fill turns red. */
+export function ActualBar({ actualSecs, estimateHours }: { actualSecs: number; estimateHours: number }) {
+  const est = estimateHours * 3600;
+  if (est <= 0) return <span className="muted small">{actualSecs > 0 ? `${fmtDuration(actualSecs)} · no estimate` : 'No estimate'}</span>;
+  const ratio = actualSecs / est;
+  const scale = Math.max(1, ratio);
+  const tone = ratio > 1 ? 'over' : ratio > 0.85 ? 'near' : '';
+  return (
+    <span className="actual-bar" title={`${fmtDuration(actualSecs)} of ${fmtDuration(est)} estimated (${Math.round(ratio * 100)}%)`}>
+      <span className="actual-track">
+        <span className={`actual-fill ${tone}`} style={{ width: `${(Math.min(ratio, scale) / scale) * 100}%` }} />
+        {ratio > 1 && <span className="actual-est" style={{ left: `${(1 / scale) * 100}%` }} />}
+      </span>
+      <span className={`actual-label ${tone}`}>
+        {fmtDuration(actualSecs)} / {fmtDuration(est)}
+      </span>
+    </span>
+  );
+}
+
 export function Empty({ children }: { children: ReactNode }) {
   return <div className="empty">{children}</div>;
 }

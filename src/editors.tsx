@@ -3,9 +3,10 @@ import type { Priority, Project, Role, Scope, Status, Task, TaskType } from './t
 import { PRIORITIES, STATUSES, TASK_TYPES } from './types';
 import { taskHours } from './forecast';
 import { fmtDate } from './dates';
-import { personName, taskKey, useStore } from './store';
+import { personName, taskKey, trackedSeconds, useStore } from './store';
+import { PauseIcon, PlayIcon, useNow } from './views/Today';
 import { PROJECT_COLORS, TASK_DEFAULTS } from './seed';
-import { Avatar, fmtEffort, Modal } from './ui';
+import { ActualBar, Avatar, fmtClock, fmtDuration, fmtEffort, Modal } from './ui';
 
 export function TaskEditor(props: { id?: string; preset?: Partial<Task>; defaultProjectId: string | null; onClose(): void }) {
   const { data, forecast, actions, canEdit } = useStore();
@@ -197,6 +198,7 @@ export function TaskEditor(props: { id?: string; preset?: Partial<Task>; default
           <textarea rows={4} value={draft.description ?? ''} onChange={(e) => set({ description: e.target.value })} />
         </label>
       </fieldset>
+      {existing && <TimeSection task={existing} readOnly={readOnly} />}
       {existing && (
         <div className="meta-line">
           Created {fmtDate(existing.createdAt)}
@@ -484,5 +486,59 @@ export function AccountEditor({ onClose }: { onClose(): void }) {
         </label>
       </div>
     </Modal>
+  );
+}
+
+/** Tracked time vs estimate for one item, with a clock control and your recent sessions. */
+function TimeSection({ task, readOnly }: { task: Task; readOnly: boolean }) {
+  const { data, forecast, actions } = useStore();
+  const running = data.time.entries.find((e) => !e.end);
+  const runningHere = running?.taskId === task.id;
+  const now = useNow(!!running && runningHere);
+  const all = trackedSeconds(data.time, task.id, 'all', data.me.id, now);
+  const mine = trackedSeconds(data.time, task.id, 'mine', data.me.id, now);
+  const sessions = data.time.entries.filter((e) => e.taskId === task.id).slice(-6).reverse();
+  const others = data.time.running.filter((r) => r.taskId === task.id && r.userId !== data.me.id);
+  const at = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+  return (
+    <div className="time-section">
+      <div className="section-head">
+        <h3>Time</h3>
+        {!readOnly && task.status !== 'done' && (
+          runningHere ? (
+            <button className="btn" onClick={() => actions.pauseTimer()}>
+              <PauseIcon /> Pause · {fmtClock((now - Date.parse(running!.start)) / 1000)}
+            </button>
+          ) : (
+            <button className="btn" onClick={() => actions.startTimer(task.id)} disabled={task.status === 'blocked'} title={task.status === 'blocked' ? 'Unblock it first' : undefined}>
+              <PlayIcon /> Start clock
+            </button>
+          )
+        )}
+      </div>
+      <ActualBar actualSecs={all} estimateHours={forecast.tasks[task.id]?.hours ?? 0} />
+      <div className="small muted time-split">
+        {all > 0 ? (mine === all ? 'All tracked by you' : `You ${fmtDuration(mine)} · others ${fmtDuration(all - mine)}`) : 'No time tracked yet'}
+        {others.map((r) => (
+          <span key={r.userId} className="text-accent"> · {personName(data, r.userId)} is working on this now</span>
+        ))}
+      </div>
+      {sessions.length > 0 && (
+        <ul className="sessions">
+          {sessions.map((e) => (
+            <li key={e.id}>
+              <span>{at(e.start)}{e.end ? ` – ${new Date(e.end).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : ' – now'}</span>
+              <strong>{fmtDuration(((e.end ? Date.parse(e.end) : now) - Date.parse(e.start)) / 1000)}</strong>
+              {e.end && (
+                <button className="icon-btn" aria-label="Delete session" title="Delete this session" onClick={() => confirm('Delete this tracked session?') && actions.deleteTimeEntry(e.id)}>
+                  ×
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

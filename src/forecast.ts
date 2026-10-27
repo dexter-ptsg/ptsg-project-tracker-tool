@@ -66,6 +66,9 @@ export interface TaskForecast {
   remaining: number;
   unscheduled: boolean;
   who: string;
+  /** Hours the plan puts on this item today, and the order it gets them (0 = first). */
+  todayHours: number;
+  todayOrder: number | null;
 }
 
 export interface BurnPoint {
@@ -152,7 +155,7 @@ export function computeForecast(data: AppData, today: string, inflate = 1): Fore
     const hours = taskHours(t, hpd);
     const r = t.status === 'done' ? 0 : hours - taskDoneHours(t, hpd);
     const remaining = r > EPS ? r : 0;
-    tasks[t.id] = { start: null, end: null, hours, remaining, unscheduled: false, who };
+    tasks[t.id] = { start: null, end: null, hours, remaining, unscheduled: false, who, todayHours: 0, todayOrder: null };
     if (remaining > 0 && p?.status === 'active') {
       rem.set(t.id, remaining * inflate);
       sims.push({
@@ -201,12 +204,17 @@ export function computeForecast(data: AppData, today: string, inflate = 1): Fore
   const personEnd = new Map<string, string>();
 
   let left = sims.length;
+  let todaySeq = 0;
   function consume(s: Sim, amount: number, day: string): number {
     const r = rem.get(s.id)!;
     const used = Math.min(amount, r);
     if (used <= EPS) return 0;
     const f = tasks[s.id];
     if (f && !f.start) f.start = day;
+    if (f && day === today) {
+      f.todayHours += used / inflate;
+      if (f.todayOrder == null) f.todayOrder = todaySeq++;
+    }
     if (s.visible) projRem.set(s.projectId, Math.max(0, projRem.get(s.projectId)! - used));
     if (r - used <= EPS) {
       rem.set(s.id, 0);

@@ -216,6 +216,27 @@ async function workspace(userId: string) {
     [extIds],
   )).rows;
 
+  // Time tracking: my recent entries, totals per item (mine vs everyone), and who's clocked in right now.
+  const taskIds = tasks.map((t) => t.id);
+  const entries = (await q(
+    `SELECT id, task_id, started_at, ended_at FROM time_entries
+      WHERE user_id = $1 AND task_id = ANY($2::uuid[]) AND (started_at > now() - interval '35 days' OR ended_at IS NULL)
+      ORDER BY started_at`,
+    [userId, taskIds],
+  )).rows;
+  const totals = (await q(
+    `SELECT task_id, (user_id = $1) AS mine, SUM(EXTRACT(EPOCH FROM (ended_at - started_at)))::float AS secs
+       FROM time_entries WHERE task_id = ANY($2::uuid[]) AND ended_at IS NOT NULL GROUP BY task_id, (user_id = $1)`,
+    [userId, taskIds],
+  )).rows;
+  const running = (await q('SELECT task_id, user_id, started_at FROM time_entries WHERE ended_at IS NULL AND task_id = ANY($1::uuid[])', [taskIds])).rows;
+  const totalsOut: Record<string, { mine: number; all: number }> = {};
+  for (const t of totals) {
+    const x = (totalsOut[t.task_id] ??= { mine: 0, all: 0 });
+    x.all += t.secs;
+    if (t.mine) x.mine += t.secs;
+  }
+
   const calendarOf = (uid: string) => ({
     holidays: holidays.filter((x) => x.user_id === uid).map((x) => ({ id: x.id, date: x.date, name: x.name })),
     absences: absences.filter((x) => x.user_id === uid).map((x) => ({
@@ -242,6 +263,11 @@ async function workspace(userId: string) {
       })),
     })),
     tasks: tasks.map(taskOut),
+    time: {
+      entries: entries.map((e) => ({ id: e.id, taskId: e.task_id, start: e.started_at, end: e.ended_at })),
+      totals: totalsOut,
+      running: running.map((r) => ({ taskId: r.task_id, userId: r.user_id, start: r.started_at })),
+    },
     external: {
       projects: extIds.map((id) => {
         const rows = extProjects.filter((r) => r.id === id);
@@ -455,6 +481,35 @@ export function api() {
       await c.query('DELETE FROM tasks WHERE id = $1', [id]);
       await c.query('UPDATE tasks SET depends_on = array_remove(depends_on, $1::uuid) WHERE $1::uuid = ANY(depends_on)', [id]);
     });
+    res.json({ ok: true });
+  }));
+
+  // time tracking — one running clock per person (enforced by a partial unique index)
+  // Client timestamps keep the on-screen clock consistent; anything >10 min off server time is replaced.
+  const clientTime = (v: unknown) => {
+    const t = Date.parse(String(v ?? ''));
+    return Number.isFinite(t) && Math.abs(t - Date.now()) < 10 * 60000 ? new Date(t) : new Date();
+  };
+  r.post('/timer/start', h(async (req, res) => {
+    const taskId = uuid(req.body?.taskId, 'item');
+    const id = req.body?.id ? uuid(req.body.id) : randomUUID();
+    await need(req.user.id, await taskProject(taskId), 'editor');
+    const at = clientTime(req.body?.startedAt);
+    await tx(async (c) => {
+      await c.query('UPDATE time_entries SET ended_at = GREATEST(started_at, $2) WHERE user_id = $1 AND ended_at IS NULL', [req.user.id, at]);
+      await c.query('INSERT INTO time_entries (id, task_id, user_id, started_at) VALUES ($1, $2, $3, $4)', [id, taskId, req.user.id, at]);
+    });
+    res.json({ id, startedAt: at });
+  }));
+  r.post('/timer/stop', h(async (req, res) => {
+    const { rows } = await q(
+      'UPDATE time_entries SET ended_at = GREATEST(started_at, $2) WHERE user_id = $1 AND ended_at IS NULL RETURNING id, task_id, started_at, ended_at',
+      [req.user.id, clientTime(req.body?.endedAt)],
+    );
+    res.json({ stopped: rows[0] ? { id: rows[0].id, taskId: rows[0].task_id, start: rows[0].started_at, end: rows[0].ended_at } : null });
+  }));
+  r.delete('/time-entries/:id', h(async (req, res) => {
+    await q('DELETE FROM time_entries WHERE id = $1 AND user_id = $2', [uuid(req.params.id), req.user.id]);
     res.json({ ok: true });
   }));
 

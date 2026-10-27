@@ -3,6 +3,7 @@ import { Forecast, makeCalendar, workingDaysDiff, workingDaysInclusive } from '.
 import { addDays, diffDays, fmtDate, fmtShort } from './dates';
 import { taskKey } from './store';
 import { fmtEffort, pct, Tone } from './ui';
+import { estimateStats } from './estimates';
 
 export interface Insight {
   tone: Exclude<Tone, 'neutral'>;
@@ -148,6 +149,22 @@ export function buildInsights(data: AppData, projects: Project[], forecast: Fore
     out.push({ tone: 'warn', weight: 35, title: `Completed effort fell ${pct(1 - recent / before)} over the last fortnight (${eff(recent)} vs ${eff(before)}).` });
   } else if (recent > hpd && before > 0 && recent > before * 1.3) {
     out.push({ tone: 'good', weight: 12, title: `Completed effort is up ${pct(recent / before - 1)} on the previous fortnight (${eff(recent)}).` });
+  }
+
+  // Estimates vs tracked actuals on finished items.
+  const acc = estimateStats(data, forecast, (t) => ids.has(t.projectId));
+  if (acc.count >= 3 && acc.ratio != null) {
+    if (acc.ratio > 1.15) {
+      out.push({
+        tone: 'warn', weight: 55,
+        title: `Finished items took ${Math.round((acc.ratio - 1) * 100)}% longer than estimated (${acc.count} items) — remaining estimates may be optimistic.`,
+        detail: acc.suggestedContingency != null && acc.suggestedContingency > data.settings.contingency
+          ? `Your buffer is ${data.settings.contingency}%; your track record suggests ${acc.suggestedContingency}%.`
+          : `The buffered forecast already adds ${data.settings.contingency}%.`,
+      });
+    } else if (acc.ratio < 0.85) {
+      out.push({ tone: 'good', weight: 8, title: `Finished items came in ${Math.round((1 - acc.ratio) * 100)}% under estimate (${acc.count} items) — you may be over-estimating.` });
+    }
   }
 
   // Allocations (parallel mode) adding up to more than your time.

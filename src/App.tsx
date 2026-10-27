@@ -8,11 +8,14 @@ import { Board } from './views/Board';
 import { ListView } from './views/ListView';
 import { Timeline } from './views/Timeline';
 import { Availability } from './views/Availability';
+import { PauseIcon, Today, useNow } from './views/Today';
 import { AccountEditor, ProjectEditor, TaskEditor } from './editors';
 import { Logo } from './Login';
-import { Avatar } from './ui';
+import { Avatar, fmtClock } from './ui';
+import { taskKey } from './store';
 
 const VIEWS = [
+  { id: 'today', label: 'Today', blurb: 'Your plan for today — start the clock and get going.' },
   { id: 'dashboard', label: 'Dashboard', blurb: 'Where every project stands today.' },
   { id: 'board', label: 'Board', blurb: 'Drag work across stages.' },
   { id: 'list', label: 'List', blurb: 'Your work queue, in the order it gets done.' },
@@ -114,6 +117,7 @@ export default function App() {
           <button className="btn primary" onClick={() => ui.newTask()} disabled={offline}>
             New item
           </button>
+          <TimerPill onOpen={() => setView('today')} />
           <details className="menu" ref={menu}>
             <summary className="btn ghost" aria-label="Data menu">
               ⋯
@@ -198,6 +202,7 @@ export default function App() {
 
       <main className={`main view-${view}`}>
         {view === 'dashboard' && <Dashboard ui={ui} />}
+        {view === 'today' && <Today ui={ui} />}
         {view === 'board' && <Board ui={ui} />}
         {view === 'list' && <ListView ui={ui} />}
         {view === 'timeline' && <Timeline ui={ui} />}
@@ -221,6 +226,27 @@ export default function App() {
       {taskEdit && <TaskEditor key={taskEdit.id ?? 'new'} {...taskEdit} defaultProjectId={projectId} onClose={() => setTaskEdit(null)} />}
       {projectEdit && <ProjectEditor key={projectEdit.id ?? 'new'} id={projectEdit.id} onClose={() => setProjectEdit(null)} />}
       {accountOpen && <AccountEditor onClose={() => setAccountOpen(false)} />}
+    </div>
+  );
+}
+
+/** Running clock, visible from every view. */
+function TimerPill({ onOpen }: { onOpen(): void }) {
+  const { data, actions } = useStore();
+  const running = data.time.entries.find((e) => !e.end);
+  const now = useNow(!!running);
+  if (!running) return null;
+  const task = data.tasks.find((t) => t.id === running.taskId);
+  return (
+    <div className="timer-pill">
+      <button className="timer-pill-main" onClick={onOpen} title={task ? `Working on ${task.title}` : 'Running clock'}>
+        <span className="rec-dot" aria-hidden="true" />
+        <span className="timer-pill-key">{task ? taskKey(task, data) : '—'}</span>
+        <span className="timer-pill-clock">{fmtClock((now - Date.parse(running.start)) / 1000)}</span>
+      </button>
+      <button className="timer-pill-pause" onClick={() => actions.pauseTimer()} aria-label="Pause the clock" title="Pause">
+        <PauseIcon />
+      </button>
     </div>
   );
 }
