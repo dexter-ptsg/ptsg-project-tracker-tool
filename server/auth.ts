@@ -86,7 +86,8 @@ export function rateLimit(req: Request, res: Response, next: NextFunction) {
 
 let DUMMY_HASH: string | undefined;
 
-export const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{2,31}$/;
+// Plain handles or email addresses (stored lowercase).
+export const USERNAME_RE = /^[a-z0-9][a-z0-9._@+-]{2,63}$/;
 
 export async function register(username: string, password: string, displayName: string) {
   const id = randomUUID();

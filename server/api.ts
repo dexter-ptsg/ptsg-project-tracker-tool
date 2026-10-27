@@ -297,7 +297,7 @@ export function api() {
     const username = String(req.body?.username ?? '').trim().toLowerCase();
     const password = String(req.body?.password ?? '');
     const displayName = str(req.body?.displayName ?? '', 80, 'Name').trim() || username;
-    if (!USERNAME_RE.test(username)) throw bad('Username: 3–32 characters, letters, numbers, dot, dash or underscore');
+    if (!USERNAME_RE.test(username)) throw bad('Username: 3–64 characters — letters, numbers and . _ - @ + (an email address works)');
     if (password.length < 8) throw bad('Password must be at least 8 characters');
     if ((await q('SELECT 1 FROM users WHERE username = $1', [username])).rows[0]) throw new HttpError(409, 'That username is taken');
     const id = await register(username, password, displayName);
