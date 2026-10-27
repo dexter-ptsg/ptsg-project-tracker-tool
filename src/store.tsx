@@ -1,7 +1,7 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Absence, AppData, Holiday, Member, Project, Role, Settings, Snapshot, Status, Task, TimeData, TimeEntry, UI } from './types';
 import { Calendar, computeForecast, Forecast, makeCalendar } from './forecast';
-import { todayISO } from './dates';
+import { toISO, todayISO } from './dates';
 import { api, ApiError, uuid } from './api';
 import { TASK_DEFAULTS } from './seed';
 
@@ -35,12 +35,14 @@ function patchTask(t: Task, patch: Partial<Task>, today: string): Task {
 
 const PROJECT_KEYS = ['key', 'name', 'color', 'description', 'startDate', 'targetDate', 'status', 'baseline'] as const;
 
+const withTimeDefaults = (t?: Partial<TimeData>): TimeData => ({ entries: [], totals: {}, running: [], worked: {}, ...t });
+
 function readCache(): AppData | null {
   try {
     const raw = localStorage.getItem(CACHE_KEY);
     if (!raw) return null;
     const d = JSON.parse(raw) as AppData;
-    return { ...d, time: d.time ?? { entries: [], totals: {}, running: [] } };
+    return { ...d, time: withTimeDefaults(d.time) };
   } catch {
     return null;
   }
@@ -217,7 +219,8 @@ function useActionsFor(
           const secs = e?.end ? (Date.parse(e.end) - Date.parse(e.start)) / 1000 : 0;
           const totals = { ...x.time.totals };
           if (e && totals[e.taskId]) totals[e.taskId] = { mine: totals[e.taskId].mine - secs, all: totals[e.taskId].all - secs };
-          return { ...x, time: { ...x.time, entries: x.time.entries.filter((y) => y.id !== id), totals } };
+          const worked = e ? { ...x.time.worked, [e.taskId]: addWorked(x.time.worked[e.taskId], e.start, -secs) } : x.time.worked;
+          return { ...x, time: { ...x.time, entries: x.time.entries.filter((y) => y.id !== id), totals, worked } };
         });
         send('DELETE', `/time-entries/${id}`);
       },
@@ -260,11 +263,13 @@ function useActionsFor(
 /** End my running entry at `at` (adding its duration to totals), optionally starting `next`. */
 function closeRunning(time: TimeData, me: string, at: string, next?: TimeEntry): TimeData {
   const totals = { ...time.totals };
+  const worked = { ...time.worked };
   const entries = time.entries.map((e) => {
     if (e.end) return e;
     const secs = Math.max(0, (Date.parse(at) - Date.parse(e.start)) / 1000);
     const t = totals[e.taskId] ?? { mine: 0, all: 0 };
     totals[e.taskId] = { mine: t.mine + secs, all: t.all + secs };
+    worked[e.taskId] = addWorked(worked[e.taskId], e.start, secs);
     return { ...e, end: at };
   });
   const running = time.running.filter((r) => r.userId !== me);
@@ -272,7 +277,12 @@ function closeRunning(time: TimeData, me: string, at: string, next?: TimeEntry):
     entries.push(next);
     running.push({ taskId: next.taskId, userId: me, start: next.start });
   }
-  return { entries, totals, running };
+  return { ...time, entries, totals, worked, running };
+}
+
+function addWorked(days: Record<string, number> | undefined, start: string, secs: number): Record<string, number> {
+  const day = toISO(new Date(start));
+  return { ...days, [day]: Math.max(0, (days?.[day] ?? 0) + secs) };
 }
 
 /** Seconds tracked on an item: completed totals + any running session (mine, or everyone's). */
@@ -335,7 +345,7 @@ export function StoreProvider({ children, signedOut }: { children: ReactNode; si
 
   const load = useCallback(async (quiet = false) => {
     try {
-      const ws = await api<AppData>('GET', '/workspace');
+      const ws = await api<AppData>('GET', `/workspace?tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`);
       if (pending.current > 0 && quiet) return; // a local edit is in flight; take the next poll instead
       setDataRaw(ws);
       writeCache(ws);
@@ -417,8 +427,8 @@ export function StoreProvider({ children, signedOut }: { children: ReactNode; si
     if (!data) return null;
     const meAsPerson = { ...data.me, settings: data.settings, holidays: data.holidays, absences: data.absences };
     const others = data.people.filter((p) => p.id !== data.me.id);
-    // Offline caches from before time tracking existed have no `time`.
-    const time = data.time ?? { entries: [], totals: {}, running: [] };
+    // Offline caches from before time tracking existed have no `time` (or no `worked`).
+    const time = withTimeDefaults(data.time);
     return { ...data, time, people: [meAsPerson, ...others] };
   }, [data]);
 

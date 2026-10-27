@@ -161,6 +161,8 @@ export interface TimeData {
   entries: TimeEntry[];
   /** Completed tracked seconds per item: yours and everyone's. */
   totals: Record<string, { mine: number; all: number }>;
+  /** Everyone's completed tracked seconds per item per local day (YYYY-MM-DD). */
+  worked: Record<string, Record<string, number>>;
   /** Everyone currently clocked in on items you can see. */
   running: { taskId: string; userId: string; start: string }[];
 }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Project, Task, UI } from '../types';
 import { addDays, diffDays, dow, fmtDate, parseISO } from '../dates';
 import { filterTasks, taskKey, useStore } from '../store';
-import { Empty, fmtEffort } from '../ui';
+import { Empty, fmtDuration, fmtEffort } from '../ui';
 
 
 type Zoom = 'day' | 'week' | 'month';
@@ -45,6 +45,7 @@ export function Timeline({ ui }: { ui: UI }) {
     if (p.startDate) dates.push(p.startDate > floor ? p.startDate : floor);
     for (const t of ts) {
       const f = forecast.tasks[t.id];
+      dates.push(t.createdAt > floor ? t.createdAt : floor);
       if (f?.end) dates.push(f.end);
       if (showDone && t.doneAt && t.doneAt > floor) dates.push(t.doneAt);
     }
@@ -80,6 +81,49 @@ export function Timeline({ ui }: { ui: UI }) {
     .filter((s): s is { d: string; cls: string } => !!s);
 
   const bar = (s: string, e: string) => ({ left: x(s), width: (diffDays(s, e) + 1) * dw });
+  const clip = (d: string) => (d < start ? start : d);
+
+  // Tracked time per item per day: everyone's completed sessions, plus clocks running now.
+  const now = Date.now();
+  const workedOn = (taskId: string) => {
+    const days = { ...data.time.worked[taskId] };
+    for (const r of data.time.running) if (r.taskId === taskId) days[today] = (days[today] ?? 0) + Math.max(0, (now - Date.parse(r.start)) / 1000);
+    return days;
+  };
+
+  /** What actually happened: waiting since it was added, in flight once started, darker on days with tracked work. */
+  const history = (t: Task, color: string) => {
+    const days = workedOn(t.id);
+    const tracked = Object.values(days).reduce((a, b) => a + b, 0);
+    const until = t.doneAt ?? today;
+    const waitEnd = t.startedAt ? addDays(t.startedAt, -1) : today;
+    const parts = [];
+    if (t.createdAt <= waitEnd && waitEnd >= start) {
+      const n = diffDays(t.createdAt, waitEnd) + 1;
+      parts.push(
+        <div key="wait" className="tl-hist wait" style={bar(clip(t.createdAt), waitEnd)}
+          title={`Added ${fmtDate(t.createdAt)}
+${t.startedAt ? `Waited ${n} day${n === 1 ? '' : 's'} before starting` : `Not started yet (${n} day${n === 1 ? '' : 's'} so far)`}`} />,
+      );
+    }
+    if (t.startedAt && t.startedAt <= until && until >= start) {
+      const n = diffDays(t.startedAt, until) + 1;
+      parts.push(
+        <div key="flight" className="tl-hist flight" style={bar(clip(t.startedAt), until)}
+          title={`Started ${fmtDate(t.startedAt)}${t.doneAt ? ` · done ${fmtDate(t.doneAt)}` : ''}
+${n} day${n === 1 ? '' : 's'} ${t.doneAt ? 'from start to done' : 'in progress'} · ${fmtDuration(tracked)} tracked`} />,
+      );
+    }
+    for (const [d, secs] of Object.entries(days)) {
+      if (d < start || secs < 60) continue;
+      const share = Math.min(1, secs / 3600 / hpd);
+      parts.push(
+        <div key={d} className="tl-worked" style={{ left: x(d), width: dw, opacity: 0.4 + 0.6 * share }}
+          title={`${fmtDate(d)}: ${fmtDuration(secs)} worked`} />,
+      );
+    }
+    return <div className="tl-history" style={{ ['--c' as string]: color }}>{parts}</div>;
+  };
 
   return (
     <div className="timeline-wrap">
@@ -96,7 +140,8 @@ export function Timeline({ ui }: { ui: UI }) {
         </label>
         <span className="legend">
           <i className="lg off" /> weekend <i className="lg hol" /> holiday <i className="lg abs" /> leave/absence <i className="lg target" /> target{' '}
-          <i className="lg baseline" /> baseline <i className="lg today" /> today
+          <i className="lg baseline" /> baseline <i className="lg today" /> today <i className="lg wait" /> waiting{' '}
+          <i className="lg flight" /> in progress <i className="lg worked" /> time tracked
         </span>
       </div>
 
@@ -167,7 +212,8 @@ export function Timeline({ ui }: { ui: UI }) {
                     <span className="key">{taskKey(r.t, data)}</span> {r.t.title}
                   </div>
                   <div className="tl-track" style={{ width }}>
-                    {f?.start && f.end && (
+                    {history(r.t, r.p.color)}
+                    {!done && f?.start && f.end && (
                       <div
                         className={`tl-bar ${r.t.status === 'blocked' ? 'blocked' : ''}`}
                         style={{ ...bar(f.start, f.end), borderColor: r.p.color }}

@@ -180,7 +180,19 @@ type H = (req: AuthedRequest, res: Response) => Promise<unknown>;
 const h = (fn: H) => (req: Request, res: Response, next: NextFunction) => fn(req as AuthedRequest, res).catch(next);
 
 // ── workspace (everything the client needs in one round trip) ────────
-async function workspace(userId: string) {
+/** The viewer's IANA time zone (for grouping time by local day); anything unknown falls back to UK time. */
+function timeZone(v: unknown): string {
+  const tz = typeof v === 'string' ? v : '';
+  try {
+    if (tz && tz.length <= 64) {
+      new Intl.DateTimeFormat('en-GB', { timeZone: tz }); // throws on an unknown zone
+      return tz;
+    }
+  } catch { /* invalid zone */ }
+  return 'Europe/London';
+}
+
+async function workspace(userId: string, tz = 'Europe/London') {
   const me = (await q('SELECT id, username, display_name, settings FROM users WHERE id = $1', [userId])).rows[0];
   const projects = (await q(`SELECT p.*, m.role AS my_role FROM projects p JOIN project_members m ON m.project_id = p.id AND m.user_id = $1 ORDER BY p.created_at`, [userId])).rows;
   const ids = projects.map((p) => p.id);
@@ -230,6 +242,15 @@ async function workspace(userId: string) {
     [userId, taskIds],
   )).rows;
   const running = (await q('SELECT task_id, user_id, started_at FROM time_entries WHERE ended_at IS NULL AND task_id = ANY($1::uuid[])', [taskIds])).rows;
+  // Everyone's completed time per item per local day, for the timeline's worked-days track.
+  const workedRows = (await q(
+    `SELECT task_id, to_char((started_at AT TIME ZONE $2)::date, 'YYYY-MM-DD') AS day,
+            SUM(EXTRACT(EPOCH FROM (ended_at - started_at)))::float AS secs
+       FROM time_entries WHERE task_id = ANY($1::uuid[]) AND ended_at IS NOT NULL GROUP BY 1, 2`,
+    [taskIds, tz],
+  )).rows;
+  const worked: Record<string, Record<string, number>> = {};
+  for (const w of workedRows) (worked[w.task_id] ??= {})[w.day] = w.secs;
   const totalsOut: Record<string, { mine: number; all: number }> = {};
   for (const t of totals) {
     const x = (totalsOut[t.task_id] ??= { mine: 0, all: 0 });
@@ -266,6 +287,7 @@ async function workspace(userId: string) {
     time: {
       entries: entries.map((e) => ({ id: e.id, taskId: e.task_id, start: e.started_at, end: e.ended_at })),
       totals: totalsOut,
+      worked,
       running: running.map((r) => ({ taskId: r.task_id, userId: r.user_id, start: r.started_at })),
     },
     external: {
@@ -347,7 +369,7 @@ export function api() {
   r.use(requireUser);
 
   r.get('/auth/me', h(async (req, res) => res.json(req.user)));
-  r.get('/workspace', h(async (req, res) => res.json(await workspace(req.user.id))));
+  r.get('/workspace', h(async (req, res) => res.json(await workspace(req.user.id, timeZone(req.query.tz)))));
 
   // account
   r.patch('/me', h(async (req, res) => {
