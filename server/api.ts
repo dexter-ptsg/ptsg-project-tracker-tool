@@ -259,6 +259,11 @@ async function workspace(userId: string, tz = 'Europe/London') {
   )).rows;
   const worked: Record<string, Record<string, number>> = {};
   for (const w of workedRows) (worked[w.task_id] ??= {})[w.day] = w.secs;
+  // Recent days only: the client picks the one that is "today" in its own time zone.
+  const planDays = (await q(
+    `SELECT to_char(day, 'YYYY-MM-DD') AS day, skipped, moves FROM plan_days WHERE user_id = $1 AND day >= CURRENT_DATE - 2`,
+    [userId],
+  )).rows;
   const totalsOut: Record<string, { mine: number; all: number }> = {};
   for (const t of totals) {
     const x = (totalsOut[t.task_id] ??= { mine: 0, all: 0 });
@@ -292,6 +297,7 @@ async function workspace(userId: string, tz = 'Europe/London') {
       })),
     })),
     tasks: tasks.map(taskOut),
+    planDays: planDays.map((d) => ({ date: d.day, skipped: d.skipped, moves: d.moves })),
     time: {
       entries: entries.map((e) => ({ id: e.id, taskId: e.task_id, start: e.started_at, end: e.ended_at })),
       totals: totalsOut,
@@ -538,6 +544,19 @@ export function api() {
       [req.user.id, clientTime(req.body?.endedAt)],
     );
     res.json({ stopped: rows[0] ? { id: rows[0].id, taskId: rows[0].task_id, start: rows[0].started_at, end: rows[0].ended_at } : null });
+  }));
+  // Today plan tweaks for one day (the whole day's state; last write wins).
+  r.put('/plan-days/:day', h(async (req, res) => {
+    const day = date(req.params.day, 'day') ?? (() => { throw bad('Day is required'); })();
+    const list = (v: unknown) => (Array.isArray(v) && v.length <= 500 ? v : (() => { throw bad('Invalid plan'); })());
+    const skipped = list(req.body?.skipped).map((x) => uuid(x, 'item'));
+    const moves = list(req.body?.moves).map((m: any) => ({ id: uuid(m?.id, 'item'), after: uuid(m?.after, 'item') }));
+    await q(
+      `INSERT INTO plan_days (user_id, day, skipped, moves) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (user_id, day) DO UPDATE SET skipped = EXCLUDED.skipped, moves = EXCLUDED.moves`,
+      [req.user.id, day, skipped, JSON.stringify(moves)],
+    );
+    res.json({ ok: true });
   }));
   r.delete('/time-entries/:id', h(async (req, res) => {
     await q('DELETE FROM time_entries WHERE id = $1 AND user_id = $2', [uuid(req.params.id), req.user.id]);

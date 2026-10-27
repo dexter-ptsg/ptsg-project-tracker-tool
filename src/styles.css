@@ -973,3 +973,20 @@ fieldset:disabled input, fieldset:disabled select, fieldset:disabled textarea { 
 .alloc-bar span { position: absolute; inset: 0 auto 0 0; border-radius: var(--pill); }
 .alloc strong { font-variant-numeric: tabular-nums; font-weight: 600; }
 .alloc-eff { color: var(--warn); font-variant-numeric: tabular-nums; }
+
+/* Today: "Do it later" menu, moved/skipped items */
+.later { position: relative; display: inline-flex; }
+.later-pop {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: 290px; padding: 6px; display: flex; flex-direction: column; gap: 2px;
+  border-radius: var(--r-md); background: var(--glass-solid); border: 1px solid var(--hairline-strong); box-shadow: var(--shadow-lg);
+}
+.later-pop button { display: flex; flex-direction: column; gap: 2px; padding: 9px 11px; border: 0; border-radius: calc(var(--r-md) - 4px); background: none; color: var(--text); text-align: left; cursor: pointer; font-size: 13px; }
+.later-pop button:hover:not(:disabled) { background: var(--fill-hover); }
+.later-pop button:disabled { opacity: 0.45; cursor: default; }
+.panel:has(.later-pop), .focus:has(.later-pop) { position: relative; z-index: 5; }
+.plan li:has(.later-pop) { position: relative; z-index: 6; }
+.later-tag { color: var(--faint); font-style: italic; }
+.skipped { margin-top: 14px; }
+.skipped ul { list-style: none; margin: 6px 0 0; padding: 0; }
+.skipped li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 2px; border-top: 1px solid var(--hairline); font-size: 13px; color: var(--muted); }
+.skipped li .ellipsis { cursor: pointer; min-width: 0; }

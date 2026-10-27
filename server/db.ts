@@ -138,6 +138,14 @@ CREATE INDEX IF NOT EXISTS time_user_idx ON time_entries(user_id, started_at);
 CREATE INDEX IF NOT EXISTS time_task_idx ON time_entries(task_id);
 -- At most one running clock per person.
 CREATE UNIQUE INDEX IF NOT EXISTS time_one_running_idx ON time_entries(user_id) WHERE ended_at IS NULL;
+-- Per-day tweaks to the Today plan: items skipped for the day, and "do it later" moves.
+CREATE TABLE IF NOT EXISTS plan_days (
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  day date NOT NULL,
+  skipped uuid[] NOT NULL DEFAULT '{}',
+  moves jsonb NOT NULL DEFAULT '[]',
+  PRIMARY KEY (user_id, day)
+);
 CREATE TABLE IF NOT EXISTS snapshots (
   project_id uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   date date NOT NULL,

@@ -171,8 +171,18 @@ export interface TimeData {
   running: { taskId: string; userId: string; start: string }[];
 }
 
+/** Your tweaks to one day's Today plan. */
+export interface PlanDay {
+  date: string;
+  /** Taken off that day's list (the forecast gives the time to the next best item). */
+  skipped: string[];
+  /** "Do it later": each move places `id` right after `after`, applied in order. */
+  moves: { id: string; after: string }[];
+}
+
 export interface AppData {
   me: User;
+  planDays: PlanDay[];
   time: TimeData;
   /** Your own calendar (shortcuts into people[me]). */
   settings: Settings;

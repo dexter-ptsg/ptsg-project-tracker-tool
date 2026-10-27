@@ -143,6 +143,8 @@ export function computeForecast(data: AppData, today: string, inflate = 1): Fore
   const calOf = (uid: string) => cals.get(uid) ?? myCal;
   const hpdOf = (uid: string) => personById.get(uid)?.settings.hoursPerDay || data.settings.hoursPerDay || 8;
   const projById = new Map(data.projects.map((p) => [p.id, p]));
+  // Items you've taken off today's plan get none of your time today.
+  const skippedToday = new Set(data.planDays?.find((d) => d.date === today)?.skipped ?? []);
 
   const rem = new Map<string, number>();
   const tasks: Record<string, TaskForecast> = {};
@@ -195,7 +197,8 @@ export function computeForecast(data: AppData, today: string, inflate = 1): Fore
 
   // Dependencies on tasks that are done or not being scheduled (e.g. on-hold project) don't block.
   const depsOk = (s: Sim) => s.deps.every((d) => !simIds.has(d) || rem.get(d)! <= 0);
-  const eligible = (s: Sim, day: string) => rem.get(s.id)! > 0 && s.start <= day && depsOk(s);
+  const eligible = (s: Sim, day: string) =>
+    rem.get(s.id)! > 0 && s.start <= day && depsOk(s) && !(day === today && s.who === data.me.id && skippedToday.has(s.id));
 
   // Projected remaining per visible project, for burn-down.
   const projRem = new Map<string, number>();

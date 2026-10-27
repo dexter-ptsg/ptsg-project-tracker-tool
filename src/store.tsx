@@ -1,5 +1,5 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import type { Absence, AppData, Holiday, Member, Project, Role, Settings, Snapshot, Status, Task, TimeData, TimeEntry, UI } from './types';
+import type { Absence, AppData, Holiday, Member, PlanDay, Project, Role, Settings, Snapshot, Status, Task, TimeData, TimeEntry, UI } from './types';
 import { Calendar, computeForecast, Forecast, makeCalendar } from './forecast';
 import { toISO, todayISO } from './dates';
 import { api, ApiError, uuid } from './api';
@@ -42,7 +42,7 @@ function readCache(): AppData | null {
     const raw = localStorage.getItem(CACHE_KEY);
     if (!raw) return null;
     const d = JSON.parse(raw) as AppData;
-    return { ...d, time: withTimeDefaults(d.time) };
+    return { ...d, planDays: d.planDays ?? [], time: withTimeDefaults(d.time) };
   } catch {
     return null;
   }
@@ -212,6 +212,25 @@ function useActionsFor(
         const running = cur().time.entries.find((e) => !e.end);
         if (running?.taskId === taskId) this.pauseTimer();
         this.updateTask(taskId, outcome.status === 'done' ? { status: 'done' } : { status: outcome.status, progress: outcome.progress });
+      },
+      // ── Today plan tweaks (per day, synced) ──
+      /** Change today's plan tweaks and save the whole day. */
+      editToday(fn: (d: PlanDay) => PlanDay) {
+        const prev = cur().planDays.find((d) => d.date === today) ?? { date: today, skipped: [], moves: [] };
+        const next = fn(prev);
+        setData((x) => ({ ...x, planDays: [...x.planDays.filter((d) => d.date !== today), next] }));
+        send('PUT', `/plan-days/${today}`, { skipped: next.skipped, moves: next.moves });
+      },
+      /** "Do it later": place this item right after `afterId` in today's plan. */
+      deferToday(taskId: string, afterId: string) {
+        this.editToday((d) => ({ ...d, moves: [...d.moves.filter((m) => m.id !== taskId), { id: taskId, after: afterId }] }));
+      },
+      /** Take an item off today's list; the forecast hands its time to the next best item. */
+      skipToday(taskId: string) {
+        this.editToday((d) => ({ ...d, skipped: [...new Set([...d.skipped, taskId])], moves: d.moves.filter((m) => m.id !== taskId) }));
+      },
+      restoreToday(taskId: string) {
+        this.editToday((d) => ({ ...d, skipped: d.skipped.filter((id) => id !== taskId) }));
       },
       deleteTimeEntry(id: string) {
         setData((x) => {
@@ -429,7 +448,7 @@ export function StoreProvider({ children, signedOut }: { children: ReactNode; si
     const others = data.people.filter((p) => p.id !== data.me.id);
     // Offline caches from before time tracking existed have no `time` (or no `worked`).
     const time = withTimeDefaults(data.time);
-    return { ...data, time, people: [meAsPerson, ...others] };
+    return { ...data, time, planDays: data.planDays ?? [], people: [meAsPerson, ...others] };
   }, [data]);
 
   const cal = useMemo(() => (resolved ? makeCalendar(resolved) : null), [resolved]);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Priority, Status, Task, TaskType, UI } from '../types';
 import { PRIORITIES, STATUS_LABEL, TASK_TYPES } from '../types';
 import { fmtShort } from '../dates';
@@ -32,6 +32,8 @@ interface PlanItem {
   bucket: Bucket;
   todayHours: number;
   due?: Due;
+  /** Pushed down with "Do it later" today. */
+  deferred?: boolean;
 }
 /** An item's deadline: its own due date, or its project's target date. */
 interface Due {
@@ -95,12 +97,15 @@ export function Today({ ui }: { ui: UI }) {
   const inScope = (t: Task) => !ui.projectId || t.projectId === ui.projectId;
 
   // ── Auto-sorted plan: running → due soon → in progress → your focus → everything else. ──
-  const { plan, blocked } = useMemo(() => {
+  const planDay = data.planDays.find((d) => d.date === today);
+  const { plan, blocked, skipped } = useMemo(() => {
     const mine = data.tasks.filter(
       (t) => t.status !== 'done' && forecast.tasks[t.id]?.who === me && inScope(t) && data.projects.find((p) => p.id === t.projectId)?.status === 'active',
     );
     const blocked = mine.filter((t) => t.status === 'blocked' || t.dependsOn.some((d) => !doneIds.has(d) && data.tasks.some((x) => x.id === d)));
-    const workable = mine.filter((t) => !blocked.includes(t));
+    const skippedIds = new Set(planDay?.skipped ?? []);
+    const skipped = mine.filter((t) => skippedIds.has(t.id) && running?.taskId !== t.id);
+    const workable = mine.filter((t) => !blocked.includes(t) && !skipped.includes(t));
 
     const dueOf = (t: Task): Due | undefined => {
       const date = t.dueDate || data.projects.find((p) => p.id === t.projectId)?.targetDate;
@@ -136,8 +141,22 @@ export function Today({ ui }: { ui: UI }) {
       if (a.bucket === 'inprogress') return +matches(b.task) - +matches(a.task) || chosen(a, b) || byForecast(a, b);
       return chosen(a, b) || byForecast(a, b);
     });
-    return { plan: items, blocked };
-  }, [data, forecast, me, ui.projectId, running?.taskId, cal, today, focusBy, focusProject, hasFocus]);
+
+    // "Do it later" moves, in the order you made them: each item goes right after the one it was swapped past.
+    for (const m of planDay?.moves ?? []) {
+      const i = items.findIndex((x) => x.task.id === m.id);
+      if (i < 0 || items[i].bucket === 'now' || !items.some((x) => x.task.id === m.after)) continue;
+      const [moved] = items.splice(i, 1);
+      const j = items.findIndex((x) => x.task.id === m.after);
+      items.splice(j + 1, 0, { ...moved, bucket: items[j].bucket === 'now' ? moved.bucket : items[j].bucket, deferred: true });
+    }
+    return { plan: items, blocked, skipped };
+  }, [data, forecast, me, ui.projectId, running?.taskId, cal, today, focusBy, focusProject, hasFocus, planDay]);
+  /** The item a "Do it later" would swap past: the next one in the plan (never the running one). */
+  const nextAfter = (taskId: string) => {
+    const i = plan.findIndex((p) => p.task.id === taskId);
+    return i >= 0 ? plan.slice(i + 1).find((p) => p.bucket !== 'now')?.task : undefined;
+  };
 
   const capacity = cal.capacity(today);
   const plannedHours = plan.reduce((s, p) => s + p.todayHours, 0);
@@ -213,9 +232,12 @@ export function Today({ ui }: { ui: UI }) {
                   <PauseIcon /> Pause
                 </button>
               ) : (
-                <button className="btn primary" disabled={!canEdit(focus.projectId)} onClick={() => start(focus)}>
-                  <PlayIcon /> Start
-                </button>
+                <>
+                  <button className="btn primary" disabled={!canEdit(focus.projectId)} onClick={() => start(focus)}>
+                    <PlayIcon /> Start
+                  </button>
+                  <LaterMenu task={focus} next={nextAfter(focus.id)} label="Later" />
+                </>
               )}
               <button className="btn" disabled={!canEdit(focus.projectId)} onClick={() => setFinishing(focus)}>
                 <CheckIcon /> Finish
@@ -290,7 +312,8 @@ export function Today({ ui }: { ui: UI }) {
                     <div className="plan-meta">
                       <span className={`prio prio-${t.priority.toLowerCase()}`}>{t.priority}</span>
                       <span>{STATUS_LABEL[t.status]}</span>
-                      {p.due && <DueLabel due={p.due} />}
+                      {p.due && (p.due.own || p.due.days <= DUE_SOON_DAYS) && <DueLabel due={p.due} />}
+                      {p.deferred && <span className="later-tag">moved later</span>}
                       {p.todayHours > 0.01 && <span>{fmtDuration(p.todayHours * 3600)} planned today</span>}
                       {forecast.tasks[t.id]?.end && <span>finishes {fmtShort(forecast.tasks[t.id].end)}</span>}
                     </div>
@@ -312,12 +335,30 @@ export function Today({ ui }: { ui: UI }) {
                     <button className="round-btn" disabled={!canEdit(t.projectId)} onClick={() => setFinishing(t)} aria-label={`Finish ${t.title}`} title="Finish">
                       <CheckIcon />
                     </button>
+                    {!isRunning && <LaterMenu task={t} next={nextAfter(t.id)} />}
                   </div>
                 </div>
               </li>
             );
           })}
         </ol>
+        {skipped.length > 0 && (
+          <div className="skipped">
+            <div className="plan-divider">Not today ({skipped.length})</div>
+            <ul>
+              {skipped.map((t) => (
+                <li key={t.id}>
+                  <span className="ellipsis" onClick={() => ui.openTask(t.id)}>
+                    <span className="key">{taskKey(t, data)}</span> {t.title}
+                  </span>
+                  <button className="btn ghost small" onClick={() => actions.restoreToday(t.id)}>
+                    Put back
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </section>
 
       <div className="two-col">
@@ -381,6 +422,60 @@ export function Today({ ui }: { ui: UI }) {
     </div>
   );
 }
+
+/** "Do it later": swap past the next item, or take it off today's list so the plan refills. */
+function LaterMenu({ task, next, label }: { task: Task; next?: Task; label?: string }) {
+  const { data, actions } = useStore();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', away);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('mousedown', away);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [open]);
+  const pick = (fn: () => void) => {
+    fn();
+    setOpen(false);
+  };
+  return (
+    <div className="later" ref={ref}>
+      {label ? (
+        <button className="btn" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="menu">
+          <LaterIcon /> {label}
+        </button>
+      ) : (
+        <button className="round-btn" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="menu" aria-label={`Do ${task.title} later`} title="Do it later">
+          <LaterIcon />
+        </button>
+      )}
+      {open && (
+        <div className="later-pop" role="menu">
+          <button role="menuitem" disabled={!next} onClick={() => next && pick(() => actions.deferToday(task.id, next.id))}>
+            <strong>Do it after the next one</strong>
+            <span className="small muted">{next ? `Swap with ${taskKey(next, data)} ${next.title}` : 'Nothing after it today'}</span>
+          </button>
+          <button role="menuitem" onClick={() => pick(() => actions.skipToday(task.id))}>
+            <strong>Not today</strong>
+            <span className="small muted">Take it off today's list and fill the time with the next best item. It's back tomorrow.</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const LaterIcon = () => (
+  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx="8" cy="8" r="5.8" />
+    <path d="M8 4.8V8l2.2 1.6" />
+  </svg>
+);
 
 function DueLabel({ due }: { due: Due }) {
   const what = due.own ? 'Due' : 'Project target';
