@@ -66,7 +66,7 @@ export function Availability() {
         <label className="radio">
           <input type="radio" checked={s.scheduleMode === 'allocation'} onChange={() => actions.updateSettings({ scheduleMode: 'allocation' })} />
           <span>
-            <strong>Parallel by allocation</strong> — split each day across projects by your allocation % (set per project under Edit → People). When a project runs out of work its share goes to the others.
+            <strong>Parallel by allocation</strong> — split each day across projects by your allocation % (set them with Allocation on the Dashboard; 0% means you're not working on a project). When a project runs out of work its share goes to the others.
           </span>
         </label>
         <label className="contingency">

@@ -328,7 +328,7 @@ async function insertProject(c: pg.PoolClient, ownerId: string, body: any) {
   }
   const ph = vals.map((_, i) => `$${i + 3}`).join(', ');
   await c.query(`INSERT INTO projects (id, owner_id, ${cols.join(', ')}) VALUES ($1, $2, ${ph})`, [id, ownerId, ...vals]);
-  const allocation = body.allocation != null ? Math.round(num(body.allocation, 'allocation', 1, 100)) : 100;
+  const allocation = body.allocation != null ? Math.round(num(body.allocation, 'allocation', 0, 100)) : 100;
   await c.query(`INSERT INTO project_members (project_id, user_id, role, allocation) VALUES ($1, $2, 'owner', $3)`, [id, ownerId, allocation]);
   return id;
 }
@@ -463,7 +463,7 @@ export function api() {
     if (!targetRole) throw new HttpError(404, 'Not a member');
     if (req.body?.allocation != null) {
       if (myRole !== 'owner' && target !== req.user.id) throw new HttpError(403, 'Only the owner can change other people’s allocation');
-      await q('UPDATE project_members SET allocation = $3 WHERE project_id = $1 AND user_id = $2', [id, target, Math.round(num(req.body.allocation, 'allocation', 1, 100))]);
+      await q('UPDATE project_members SET allocation = $3 WHERE project_id = $1 AND user_id = $2', [id, target, Math.round(num(req.body.allocation, 'allocation', 0, 100))]);
     }
     if (req.body?.role != null) {
       if (myRole !== 'owner') throw new HttpError(403, 'Only the owner can change roles');

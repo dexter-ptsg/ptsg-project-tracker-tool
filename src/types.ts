@@ -201,4 +201,6 @@ export interface UI {
   openTask(id: string): void;
   newTask(preset?: Partial<Task>): void;
   openProject(id?: string): void;
+  /** Your allocation across projects; `projectId` is highlighted. */
+  openAllocation(projectId?: string): void;
 }

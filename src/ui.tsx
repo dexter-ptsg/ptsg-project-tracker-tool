@@ -65,6 +65,7 @@ export function healthOf(p: Project, pf: ProjectForecast | undefined): { label: 
   if (p.status === 'onhold') return { label: 'On hold', tone: 'neutral' };
   if (!pf || pf.openCount === 0 || p.status === 'done') return { label: 'Complete', tone: 'good' };
   if (pf.unscheduled) return { label: "Can't schedule", tone: 'bad' };
+  if (pf.paused) return { label: '0% allocated', tone: 'neutral' };
   if (pf.varianceTarget == null) return { label: 'No target', tone: 'neutral' };
   if (pf.varianceTarget > 0) return { label: `${pf.varianceTarget} wd late`, tone: 'bad' };
   if (pf.varianceTarget >= -2) return { label: 'At risk', tone: 'warn' };
@@ -154,6 +155,7 @@ export const TaskCard = forwardRef<HTMLDivElement, { task: Task; onOpen?(): void
           <span>{fmtEffort(f?.hours ?? 0, hpd)}</span>
           {open && f?.end && <span title="Forecast finish">→ {fmtShort(f.end)}</span>}
           {open && f?.unscheduled && <span className="text-bad">unscheduled</span>}
+          {open && f?.paused && <span>0% allocated</span>}
           {shared && <Avatar data={data} userId={f?.who ?? null} size={20} />}
         </div>
         {open && task.progress > 0 && <ProgressBar value={task.progress / 100} color={p?.color} />}

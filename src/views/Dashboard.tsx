@@ -411,7 +411,7 @@ export function Dashboard({ ui }: { ui: UI }) {
 }
 
 /** Who's on the project and what share of their time it gets, at a glance. */
-function Allocation({ p }: { p: Project }) {
+function Allocation({ p, onEdit }: { p: Project; onEdit?(): void }) {
   const { data } = useStore();
   const parallel = data.settings.scheduleMode === 'allocation';
   // Allocations are relative weights per person: over 100% in total, each project gets proportionally less.
@@ -421,8 +421,12 @@ function Allocation({ p }: { p: Project }) {
   if (!members.length) return null;
   return (
     <div
-      className={`alloc-strip ${parallel ? '' : 'is-queue'}`}
-      title={parallel ? 'Share of each person\'s time for this project' : 'Allocations only shape the forecast in parallel scheduling mode; you\'re on a single queue'}
+      className={`alloc-strip ${parallel ? '' : 'is-queue'} ${onEdit ? 'is-editable' : ''}`}
+      title={`${parallel ? 'Share of each person\'s time for this project' : 'Shares only split your day in parallel scheduling mode; 0% takes a project out of your plan in either mode'}${onEdit ? '. Click to change yours.' : ''}`}
+      role={onEdit ? 'button' : undefined}
+      tabIndex={onEdit ? 0 : undefined}
+      onClick={onEdit}
+      onKeyDown={(e) => onEdit && (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onEdit())}
     >
       {members.map((m) => {
         const total = p.status === 'active' ? totalFor(m.userId) : 0;
@@ -463,7 +467,7 @@ function ProjectCard({ p, ui, canEdit, onBaseline }: { p: Project; ui: UI; canEd
         </div>
         <Chip tone={h.tone}>{h.label}</Chip>
       </header>
-      <Allocation p={p} />
+      <Allocation p={p} onEdit={p.status === 'active' ? () => ui.openAllocation(p.id) : undefined} />
       <div className="progress-row">
         <ProgressBar value={pf?.progress ?? 0} color={p.color} marker={pf?.elapsed} />
         <strong>{pct(pf?.progress ?? 0)}</strong>

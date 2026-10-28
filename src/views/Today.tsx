@@ -100,7 +100,7 @@ export function Today({ ui }: { ui: UI }) {
   const planDay = data.planDays.find((d) => d.date === today);
   const { plan, blocked, skipped } = useMemo(() => {
     const mine = data.tasks.filter(
-      (t) => t.status !== 'done' && forecast.tasks[t.id]?.who === me && inScope(t) && data.projects.find((p) => p.id === t.projectId)?.status === 'active',
+      (t) => t.status !== 'done' && forecast.tasks[t.id]?.who === me && (!forecast.tasks[t.id]?.paused || running?.taskId === t.id) && inScope(t) && data.projects.find((p) => p.id === t.projectId)?.status === 'active',
     );
     const blocked = mine.filter((t) => t.status === 'blocked' || t.dependsOn.some((d) => !doneIds.has(d) && data.tasks.some((x) => x.id === d)));
     const skippedIds = new Set(planDay?.skipped ?? []);

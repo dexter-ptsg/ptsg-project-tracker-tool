@@ -65,6 +65,8 @@ export interface TaskForecast {
   hours: number;
   remaining: number;
   unscheduled: boolean;
+  /** Its person has 0% on the project, so the forecast gives it none of their time. */
+  paused: boolean;
   who: string;
   /** Hours the plan puts on this item today, and the order it gets them (0 = first). */
   todayHours: number;
@@ -89,6 +91,8 @@ export interface ProjectForecast {
   doneCount: number;
   blockedCount: number;
   unscheduled: number;
+  /** Open items whose person has 0% on the project. */
+  paused: number;
   /** Working days late (+) / early (−) against the target date. */
   varianceTarget: number | null;
   varianceBaseline: number | null;
@@ -157,8 +161,9 @@ export function computeForecast(data: AppData, today: string, inflate = 1): Fore
     const hours = taskHours(t, hpd);
     const r = t.status === 'done' ? 0 : hours - taskDoneHours(t, hpd);
     const remaining = r > EPS ? r : 0;
-    tasks[t.id] = { start: null, end: null, hours, remaining, unscheduled: false, who, todayHours: 0, todayOrder: null };
-    if (remaining > 0 && p?.status === 'active') {
+    const alloc = p?.members.find((m) => m.userId === who)?.allocation ?? 100;
+    tasks[t.id] = { start: null, end: null, hours, remaining, unscheduled: false, paused: remaining > 0 && alloc <= 0, who, todayHours: 0, todayOrder: null };
+    if (remaining > 0 && p?.status === 'active' && alloc > 0) {
       rem.set(t.id, remaining * inflate);
       sims.push({
         id: t.id,
@@ -166,7 +171,7 @@ export function computeForecast(data: AppData, today: string, inflate = 1): Fore
         who,
         rank: t.rank,
         start: p.startDate || today,
-        weight: Math.max(1, p.members.find((m) => m.userId === who)?.allocation ?? 100),
+        weight: alloc,
         deps: t.dependsOn,
         visible: true,
       });
@@ -177,6 +182,7 @@ export function computeForecast(data: AppData, today: string, inflate = 1): Fore
     const r = taskHours(t, hpdOf(t.assigneeId)) * (1 - clamp(t.progress || 0, 0, 100) / 100);
     if (r <= EPS) continue;
     const ep = extProj.get(t.projectId);
+    if ((ep?.allocations[t.assigneeId] ?? 100) <= 0) continue;
     rem.set(t.id, r * inflate);
     sims.push({
       id: t.id,
@@ -184,7 +190,7 @@ export function computeForecast(data: AppData, today: string, inflate = 1): Fore
       who: t.assigneeId,
       rank: t.rank,
       start: ep?.startDate || today,
-      weight: Math.max(1, ep?.allocations[t.assigneeId] ?? 100),
+      weight: ep?.allocations[t.assigneeId] ?? 100,
       deps: [],
       visible: false,
     });
@@ -307,7 +313,7 @@ export function computeForecast(data: AppData, today: string, inflate = 1): Fore
     const cal = calOf(p.ownerId);
     const ts = data.tasks.filter((t) => t.projectId === p.id);
     let totalHours = 0, doneHours = 0, remainingHours = 0, originalHours = 0, addedHours = 0;
-    let openCount = 0, doneCount = 0, blockedCount = 0, unscheduled = 0;
+    let openCount = 0, doneCount = 0, blockedCount = 0, unscheduled = 0, paused = 0;
     let start: string | null = null, end: string | null = null, driverId: string | null = null;
     for (const t of ts) {
       const f = tasks[t.id];
@@ -321,13 +327,14 @@ export function computeForecast(data: AppData, today: string, inflate = 1): Fore
       else openCount++;
       if (t.status === 'blocked') blockedCount++;
       if (f.unscheduled) unscheduled++;
+      if (f.paused) paused++;
       if (f.start && (!start || f.start < start)) start = f.start;
       if (f.end && (!end || f.end > end)) {
         end = f.end;
         driverId = t.id;
       }
     }
-    if (p.status !== 'active' || unscheduled > 0 || remainingHours <= EPS) end = null;
+    if (p.status !== 'active' || unscheduled > 0 || paused > 0 || remainingHours <= EPS) end = null;
     if (end && (!overallEnd || end > overallEnd)) overallEnd = end;
 
     let elapsed: number | null = null;
@@ -352,6 +359,7 @@ export function computeForecast(data: AppData, today: string, inflate = 1): Fore
       doneCount,
       blockedCount,
       unscheduled,
+      paused,
       varianceTarget: end && p.targetDate ? workingDaysDiff(cal, p.targetDate, end) : null,
       varianceBaseline: end && p.baseline?.endDate ? workingDaysDiff(cal, p.baseline.endDate, end) : null,
       elapsed,

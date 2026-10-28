@@ -209,7 +209,7 @@ export function TaskEditor(props: { id?: string; preset?: Partial<Task>; default
           {existing.startedAt && ` · Started ${fmtDate(existing.startedAt)}`}
           {existing.doneAt && ` · Done ${fmtDate(existing.doneAt)}`}
           {existing.blockedSince && ` · Blocked since ${fmtDate(existing.blockedSince)}`}
-          {f && existing.status !== 'done' && (f.unscheduled ? ' · Not schedulable (check dependencies / project status)' : ` · Forecast ${fmtDate(f.start)} → ${fmtDate(f.end)}`)}
+          {f && existing.status !== 'done' && (f.paused ? ' · Not forecast: 0% allocated to this project' : f.unscheduled ? ' · Not schedulable (check dependencies / project status)' : ` · Forecast ${fmtDate(f.start)} → ${fmtDate(f.end)}`)}
         </div>
       )}
     </Modal>
@@ -364,12 +364,14 @@ export function ProjectEditor(props: { id?: string; onClose(): void }) {
                     <label className="alloc" title="Share of this person's time for this project — used in parallel scheduling mode">
                       <input
                         type="number"
-                        min={1}
+                        min={0}
                         max={100}
                         disabled={!canSetAlloc}
                         defaultValue={m.allocation}
                         onBlur={(e) => {
-                          const v = Math.min(100, Math.max(1, Math.round(Number(e.target.value) || 100)));
+                          const n = Number(e.target.value);
+                          const v = e.target.value.trim() === '' || !Number.isFinite(n) ? m.allocation : Math.min(100, Math.max(0, Math.round(n)));
+                          e.target.value = String(v);
                           if (v !== m.allocation) actions.updateMember(existing.id, m.userId, { allocation: v });
                         }}
                       />
@@ -544,5 +546,110 @@ function TimeSection({ task, readOnly }: { task: Task; readOnly: boolean }) {
         </ul>
       )}
     </div>
+  );
+}
+
+/**
+ * Your share of time per active project, out of a 100% budget. A slider can't go past what's left,
+ * so once you're at 100% you reduce one project before you can increase another. 0% = not working on it.
+ */
+export function AllocationEditor({ focusId, onClose }: { focusId?: string; onClose(): void }) {
+  const { data, actions } = useStore();
+  const me = data.me.id;
+  const projects = data.projects.filter((p) => p.status === 'active' && p.members.some((m) => m.userId === me));
+  const saved = Object.fromEntries(projects.map((p) => [p.id, p.members.find((m) => m.userId === me)!.allocation]));
+  const [draft, setDraft] = useState<Record<string, number>>(saved);
+  const total = projects.reduce((s, p) => s + draft[p.id], 0);
+  const left = 100 - total;
+  // Room to grow: whatever is left of 100%, or nothing while you're over (old allocations).
+  const maxFor = (id: string) => Math.max(draft[id], draft[id] + left);
+  const set = (id: string, v: number) => setDraft((d) => ({ ...d, [id]: Math.min(maxFor(id), Math.max(0, Math.round(v))) }));
+  const changed = projects.filter((p) => draft[p.id] !== saved[p.id]);
+  const parallel = data.settings.scheduleMode === 'allocation';
+
+  const save = () => {
+    for (const p of changed) actions.updateMember(p.id, me, { allocation: draft[p.id] });
+    onClose();
+  };
+
+  return (
+    <Modal
+      title="Your allocation"
+      onClose={onClose}
+      footer={
+        <>
+          <span className={`alloc-total ${left < 0 ? 'text-bad' : ''}`}>
+            {left < 0 ? `${total}% allocated: reduce by ${-left}%` : left === 0 ? '100% allocated' : `${left}% unallocated`}
+          </span>
+          <span className="spacer" />
+          <button className="btn ghost" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn primary" disabled={!changed.length} onClick={save}>
+            Save
+          </button>
+        </>
+      }
+    >
+      <p className="hint alloc-intro">
+        {parallel
+          ? 'Each day is split across your projects by these shares. 0% means you’re not working on it: the forecast gives it none of your time.'
+          : 'You’re on a single queue, so shares don’t split your day, but 0% still takes a project out of your plan and forecast.'}
+      </p>
+      <div className="alloc-total-bar" aria-hidden="true">
+        {projects.map((p) => (
+          <span key={p.id} style={{ width: `${(draft[p.id] / Math.max(100, total)) * 100}%`, background: p.color }} />
+        ))}
+      </div>
+      {projects.length === 0 ? (
+        <p className="muted">You’re not on any active projects.</p>
+      ) : (
+        <ul className="alloc-list">
+          {projects.map((p) => {
+            const v = draft[p.id];
+            const max = maxFor(p.id);
+            const locked = max === 0;
+            return (
+              <li key={p.id} className={`${v === 0 ? 'is-zero' : ''} ${p.id === focusId ? 'is-focus' : ''}`}>
+                <div className="alloc-row-head">
+                  <span className="alloc-dot" style={{ background: p.color }} />
+                  <span className="key">{p.key}</span>
+                  <span className="ellipsis">{p.name}</span>
+                  {v === 0 && <span className="chip">Not working on it</span>}
+                </div>
+                <div className="alloc-row-ctl" title={locked ? 'You’ve allocated 100%. Reduce another project first.' : undefined}>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={v}
+                    disabled={locked}
+                    autoFocus={p.id === focusId}
+                    aria-label={`${p.name} allocation`}
+                    style={{ '--val': `${v}%`, '--cap': `${max}%`, '--c': p.color } as React.CSSProperties}
+                    onChange={(e) => set(p.id, Number(e.target.value))}
+                  />
+                  <label className="alloc-num">
+                    <input
+                      type="number"
+                      min={0}
+                      max={max}
+                      value={v}
+                      disabled={locked}
+                      aria-label={`${p.name} allocation %`}
+                      onChange={(e) => e.target.value !== '' && set(p.id, Number(e.target.value))}
+                    />
+                    %
+                  </label>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {left <= 0 && projects.some((p) => maxFor(p.id) <= draft[p.id]) && (
+        <p className="hint">{left < 0 ? 'You’re over 100%. Sliders can only go down until you’re back within it.' : 'You’re at 100%. To give a project more, reduce another one first.'}</p>
+      )}
+    </Modal>
   );
 }

@@ -9,7 +9,7 @@ import { ListView } from './views/ListView';
 import { Timeline } from './views/Timeline';
 import { Availability } from './views/Availability';
 import { PauseIcon, Today, useNow } from './views/Today';
-import { AccountEditor, ProjectEditor, TaskEditor } from './editors';
+import { AccountEditor, AllocationEditor, ProjectEditor, TaskEditor } from './editors';
 import { useTheme } from './theme';
 import { Logo } from './Login';
 import { Avatar, fmtClock } from './ui';
@@ -67,6 +67,7 @@ export default function App() {
   const [taskEdit, setTaskEdit] = useState<{ id?: string; preset?: Partial<Task> } | null>(null);
   const [projectEdit, setProjectEdit] = useState<{ id?: string } | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [allocFor, setAllocFor] = useState<{ projectId?: string } | null>(null);
   const jsonInput = useRef<HTMLInputElement>(null);
   const csvInput = useRef<HTMLInputElement>(null);
   const menu = useRef<HTMLDetailsElement>(null);
@@ -79,6 +80,7 @@ export default function App() {
     openTask: (id) => setTaskEdit({ id }),
     newTask: (preset) => setTaskEdit({ preset }),
     openProject: (id) => setProjectEdit({ id }),
+    openAllocation: (projectId) => setAllocFor({ projectId }),
   };
   const maxRank = data.tasks.reduce((m, t) => Math.max(m, t.rank), 0);
 
@@ -196,9 +198,14 @@ export default function App() {
             </select>
             <input className="pill-input search" type="search" placeholder="Search items" value={search} onChange={(e) => setSearch(e.target.value)} />
             {view === 'dashboard' && (
-              <button className="btn primary" onClick={() => ui.openProject()} disabled={offline}>
-                New project
-              </button>
+              <>
+                <button className="btn" onClick={() => ui.openAllocation()} disabled={offline || !data.projects.some((p) => p.status === 'active')}>
+                  Allocation
+                </button>
+                <button className="btn primary" onClick={() => ui.openProject()} disabled={offline}>
+                  New project
+                </button>
+              </>
             )}
             {(view === 'board' || view === 'list') && (
               <button
@@ -239,6 +246,7 @@ export default function App() {
       {taskEdit && <TaskEditor key={taskEdit.id ?? 'new'} {...taskEdit} defaultProjectId={projectId} onClose={() => setTaskEdit(null)} />}
       {projectEdit && <ProjectEditor key={projectEdit.id ?? 'new'} id={projectEdit.id} onClose={() => setProjectEdit(null)} />}
       {accountOpen && <AccountEditor onClose={() => setAccountOpen(false)} />}
+      {allocFor && <AllocationEditor focusId={allocFor.projectId} onClose={() => setAllocFor(null)} />}
     </div>
   );
 }
