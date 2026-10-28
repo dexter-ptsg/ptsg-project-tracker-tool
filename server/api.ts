@@ -270,6 +270,16 @@ async function workspace(userId: string, tz = 'Europe/London') {
      WHERE tp.user_id = $1 ORDER BY tp.pinned_at, tp.task_id`,
     [userId],
   )).rows.map((r) => r.task_id as string);
+  // Your managers (they see your work) and the people who made you their manager.
+  const managers = (await q(
+    `SELECT u.id, u.username, u.display_name FROM user_managers um JOIN users u ON u.id = um.manager_id WHERE um.user_id = $1 ORDER BY um.created_at`,
+    [userId],
+  )).rows;
+  const reports = (await q(
+    `SELECT u.id, u.username, u.display_name FROM user_managers um JOIN users u ON u.id = um.user_id WHERE um.manager_id = $1 ORDER BY u.display_name`,
+    [userId],
+  )).rows;
+  const personOut = (u: { id: string; username: string; display_name: string }) => ({ id: u.id, username: u.username, displayName: u.display_name });
   const totalsOut: Record<string, { mine: number; all: number }> = {};
   for (const t of totals) {
     const x = (totalsOut[t.task_id] ??= { mine: 0, all: 0 });
@@ -305,6 +315,8 @@ async function workspace(userId: string, tz = 'Europe/London') {
     tasks: tasks.map(taskOut),
     planDays: planDays.map((d) => ({ date: d.day, skipped: d.skipped, moves: d.moves })),
     pins,
+    managers: managers.map(personOut),
+    reports: reports.map(personOut),
     time: {
       entries: entries.map((e) => ({ id: e.id, taskId: e.task_id, start: e.started_at, end: e.ended_at })),
       totals: totalsOut,
@@ -392,6 +404,32 @@ export function api() {
 
   r.get('/auth/me', h(async (req, res) => res.json(req.user)));
   r.get('/workspace', h(async (req, res) => res.json(await workspace(req.user.id, timeZone(req.query.tz)))));
+
+  // Managers: you add someone who can then see everything you're working on (read-only).
+  r.post('/managers', h(async (req, res) => {
+    const username = normUser(req.body?.username);
+    const u = (await q('SELECT id FROM users WHERE username = $1', [username])).rows[0];
+    if (!u) throw new HttpError(404, `No user called "${username}". They need to create an account first.`);
+    if (u.id === req.user.id) throw bad("You can't be your own manager");
+    await q('INSERT INTO user_managers (user_id, manager_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [req.user.id, u.id]);
+    res.json({ ok: true });
+  }));
+  r.delete('/managers/:id', h(async (req, res) => {
+    await q('DELETE FROM user_managers WHERE user_id = $1 AND manager_id = $2', [req.user.id, uuid(req.params.id)]);
+    res.json({ ok: true });
+  }));
+  // A manager can stop seeing someone too.
+  r.delete('/reports/:id', h(async (req, res) => {
+    await q('DELETE FROM user_managers WHERE user_id = $2 AND manager_id = $1', [req.user.id, uuid(req.params.id)]);
+    res.json({ ok: true });
+  }));
+  // Everything a person you manage is working on: their own workspace, read-only.
+  r.get('/reports/:id/workspace', h(async (req, res) => {
+    const id = uuid(req.params.id);
+    const ok = (await q('SELECT 1 FROM user_managers WHERE user_id = $1 AND manager_id = $2', [id, req.user.id])).rowCount;
+    if (!ok) throw new HttpError(404, 'Not found');
+    res.json(await workspace(id, timeZone(req.query.tz)));
+  }));
 
   // account
   r.patch('/me', h(async (req, res) => {

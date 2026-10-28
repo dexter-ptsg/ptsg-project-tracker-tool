@@ -37,12 +37,18 @@ const PROJECT_KEYS = ['key', 'name', 'color', 'description', 'startDate', 'targe
 
 const withTimeDefaults = (t?: Partial<TimeData>): TimeData => ({ entries: [], totals: {}, running: [], worked: {}, others: [], ...t });
 
+/** Fill fields that older caches or servers don't send yet. */
+export function resolveData(d: AppData): AppData {
+  // Offline caches from before time tracking existed have no `time` (or no `worked`).
+  return { ...d, planDays: d.planDays ?? [], pins: d.pins ?? [], managers: d.managers ?? [], reports: d.reports ?? [], time: withTimeDefaults(d.time) };
+}
+
 function readCache(): AppData | null {
   try {
     const raw = localStorage.getItem(CACHE_KEY);
     if (!raw) return null;
     const d = JSON.parse(raw) as AppData;
-    return { ...d, planDays: d.planDays ?? [], pins: d.pins ?? [], time: withTimeDefaults(d.time) };
+    return resolveData(d);
   } catch {
     return null;
   }
@@ -212,6 +218,19 @@ function useActionsFor(
         const running = cur().time.entries.find((e) => !e.end);
         if (running?.taskId === taskId) this.pauseTimer();
         this.updateTask(taskId, outcome.status === 'done' ? { status: 'done' } : { status: outcome.status, progress: outcome.progress });
+      },
+      // ── Managers ──
+      async addManager(username: string) {
+        await send('POST', '/managers', { username });
+        await reload();
+      },
+      removeManager(id: string) {
+        setData((x) => ({ ...x, managers: x.managers.filter((m) => m.id !== id) }));
+        send('DELETE', `/managers/${id}`);
+      },
+      stopManaging(id: string) {
+        setData((x) => ({ ...x, reports: x.reports.filter((m) => m.id !== id) }));
+        send('DELETE', `/reports/${id}`);
       },
       /** Pin an item to the top of your Today plan, or unpin it. */
       togglePin(taskId: string) {
@@ -452,9 +471,7 @@ export function StoreProvider({ children, signedOut }: { children: ReactNode; si
     if (!data) return null;
     const meAsPerson = { ...data.me, settings: data.settings, holidays: data.holidays, absences: data.absences };
     const others = data.people.filter((p) => p.id !== data.me.id);
-    // Offline caches from before time tracking existed have no `time` (or no `worked`).
-    const time = withTimeDefaults(data.time);
-    return { ...data, time, planDays: data.planDays ?? [], pins: data.pins ?? [], people: [meAsPerson, ...others] };
+    return { ...resolveData(data), people: [meAsPerson, ...others] };
   }, [data]);
 
   const cal = useMemo(() => (resolved ? makeCalendar(resolved) : null), [resolved]);
@@ -550,7 +567,7 @@ export function taskKey(t: Task, data: AppData): string {
 export function personName(data: AppData, id: string | null | undefined): string {
   if (!id) return 'Unassigned';
   if (id === data.me.id) return 'You';
-  return data.people.find((p) => p.id === id)?.displayName ?? 'Former member';
+  return [...data.people, ...(data.managers ?? []), ...(data.reports ?? [])].find((p) => p.id === id)?.displayName ?? 'Former member';
 }
 
 /** Tasks matching the project filter + search box, in queue order. */

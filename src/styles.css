@@ -1053,3 +1053,35 @@ fieldset:disabled input, fieldset:disabled select, fieldset:disabled textarea { 
   /* Four row buttons leave little room: let titles wrap to two lines instead of cutting to a few letters. */
   .plan-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 }
+
+/* Account: managers */
+.managers { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--hairline); }
+.managers h3 { margin: 0 0 4px; font-size: 15px; }
+.managers .hint { margin: 0 0 10px; }
+.managers .people-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; }
+
+/* Team (manager) view */
+.team { display: flex; flex-direction: column; gap: 20px; }
+.team-pick { align-self: flex-start; max-width: 100%; overflow-x: auto; }
+.team-head { display: flex; flex-direction: column; gap: 16px; }
+.team-who { display: flex; align-items: center; gap: 14px; }
+.team-who h2 { margin: 0; }
+.team-now { border-left: 4px solid var(--hairline-strong); padding: 10px 0 10px 16px; display: flex; flex-direction: column; gap: 6px; }
+.team-now.is-running .focus-label { color: var(--accent); }
+.team-now-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.team-now-title { font-size: 19px; font-weight: 650; letter-spacing: -0.02em; min-width: 0; }
+.team-now-title .key { font-size: 12.5px; font-weight: 500; }
+.team-now-clock { font: 600 26px/1 var(--mono); font-variant-numeric: tabular-nums; flex: none; }
+.team-list, .team-projects { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.team-item, .team-projects li { border-left: 3px solid var(--hairline-strong); padding: 6px 0 6px 12px; }
+.team-item-title { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-item-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.team-blocker { color: var(--bad); }
+.team-sub { margin-top: 22px; }
+.team-proj-head { display: flex; align-items: center; gap: 8px; min-width: 0; margin-bottom: 6px; }
+.team-proj-head strong { flex: 1; min-width: 0; }
+.team-projects li + li { margin-top: 6px; }
+@media (max-width: 720px) {
+  .team-now-row { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .team-item-title { white-space: normal; }
+}

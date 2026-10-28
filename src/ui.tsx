@@ -80,7 +80,8 @@ function hueFor(id: string) {
   return AVATAR_HUES[h % AVATAR_HUES.length];
 }
 export function Avatar({ data, userId, size = 22 }: { data: AppData; userId: string | null; size?: number }) {
-  const name = userId ? (data.people.find((p) => p.id === userId)?.displayName ?? '?') : '?';
+  const all = [...data.people, ...(data.managers ?? []), ...(data.reports ?? [])];
+  const name = userId ? (all.find((p) => p.id === userId)?.displayName ?? '?') : '?';
   const initials = name
     .split(/\s+/)
     .map((w) => w[0])

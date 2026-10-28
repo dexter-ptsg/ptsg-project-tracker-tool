@@ -146,6 +146,15 @@ CREATE TABLE IF NOT EXISTS plan_days (
   moves jsonb NOT NULL DEFAULT '[]',
   PRIMARY KEY (user_id, day)
 );
+-- People who can see everything you're working on (read-only). You add them; either side can remove the link.
+CREATE TABLE IF NOT EXISTS user_managers (
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  manager_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, manager_id),
+  CHECK (user_id <> manager_id)
+);
+CREATE INDEX IF NOT EXISTS user_managers_manager_idx ON user_managers(manager_id);
 -- Items you've pinned to the top of your Today plan.
 CREATE TABLE IF NOT EXISTS task_pins (
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,

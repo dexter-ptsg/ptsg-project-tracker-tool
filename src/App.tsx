@@ -8,6 +8,7 @@ import { Board } from './views/Board';
 import { ListView } from './views/ListView';
 import { Timeline } from './views/Timeline';
 import { Availability } from './views/Availability';
+import { Team } from './views/Team';
 import { PauseIcon, Today, useNow } from './views/Today';
 import { AccountEditor, AllocationEditor, ProjectEditor, TaskEditor } from './editors';
 import { useTheme } from './theme';
@@ -22,6 +23,7 @@ const VIEWS = [
   { id: 'list', label: 'List', blurb: 'Your work queue, in the order it gets done.' },
   { id: 'timeline', label: 'Timeline', blurb: 'The forecast, laid against your calendar.' },
   { id: 'availability', label: 'Availability', blurb: 'Working pattern, holidays and time off.' },
+  { id: 'team', label: 'Team', blurb: 'What the people who added you as their manager are working on.' },
 ] as const;
 type ViewId = (typeof VIEWS)[number]['id'];
 
@@ -110,7 +112,7 @@ export default function App() {
           Tracker
         </div>
         <nav className="tabs" role="tablist">
-          {VIEWS.map((v) => (
+          {VIEWS.filter((v) => v.id !== 'team' || data.reports.length > 0 || view === 'team').map((v) => (
             <button key={v.id} role="tab" aria-selected={view === v.id} className={view === v.id ? 'active' : ''} onClick={() => setView(v.id)}>
               {v.label}
             </button>
@@ -186,7 +188,7 @@ export default function App() {
           <h1>{current.label}</h1>
           <p>{current.blurb}</p>
         </div>
-        {view !== 'availability' && (
+        {view !== 'availability' && view !== 'team' && (
           <div className="hero-controls">
             <select className="pill-input" value={projectId ?? 'all'} onChange={(e) => setProjectFilter(e.target.value)} aria-label="Project filter">
               <option value="all">All projects</option>
@@ -227,6 +229,7 @@ export default function App() {
         {view === 'list' && <ListView ui={ui} />}
         {view === 'timeline' && <Timeline ui={ui} />}
         {view === 'availability' && <Availability />}
+        {view === 'team' && <Team />}
       </main>
 
       <footer className="statusbar">

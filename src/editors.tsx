@@ -493,6 +493,7 @@ export function AccountEditor({ onClose }: { onClose(): void }) {
           {pwError && <span className="hint text-bad">{pwError}</span>}
         </label>
       </div>
+      <Managers />
     </Modal>
   );
 }
@@ -653,5 +654,64 @@ export function AllocationEditor({ focusId, onClose }: { focusId?: string; onClo
         <p className="hint">{left < 0 ? 'You’re over 100%. Sliders can only go down until you’re back within it.' : 'You’re at 100%. To give a project more, reduce another one first.'}</p>
       )}
     </Modal>
+  );
+}
+
+/** People who can see everything you're working on (the Team view on their side). */
+function Managers() {
+  const { data, actions, offline } = useStore();
+  const [username, setUsername] = useState('');
+  const [busy, setBusy] = useState(false);
+  const add = async () => {
+    if (!username.trim()) return;
+    setBusy(true);
+    try {
+      await actions.addManager(username.trim());
+      setUsername('');
+    } catch {
+      /* toast already shown */
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="managers">
+      <h3>Managers</h3>
+      <p className="hint">
+        A manager sees everything you're working on, read-only: your projects and items, today's plan, what's running, time tracked and time off. They can't change anything.
+      </p>
+      {data.managers.length > 0 && (
+        <ul className="people-list">
+          {data.managers.map((m) => (
+            <li key={m.id}>
+              <span className="person">
+                <Avatar data={data} userId={m.id} size={28} />
+                <span>
+                  {m.displayName}
+                  <div className="small muted">{m.username}</div>
+                </span>
+              </span>
+              <button className="btn ghost small" disabled={offline} onClick={() => confirm(`Remove ${m.displayName} as your manager? They'll stop seeing your work.`) && actions.removeManager(m.id)}>
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="inline-form">
+        <input
+          placeholder="Manager's username"
+          value={username}
+          autoCapitalize="none"
+          autoCorrect="off"
+          aria-label="Manager's username"
+          onChange={(e) => setUsername(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && add()}
+        />
+        <button className="btn" disabled={offline || busy || !username.trim()} onClick={add}>
+          {busy ? 'Adding…' : 'Add manager'}
+        </button>
+      </div>
+    </div>
   );
 }

@@ -185,6 +185,10 @@ export interface AppData {
   planDays: PlanDay[];
   /** Items you've pinned to the top of your Today plan, oldest pin first. */
   pins: string[];
+  /** People who can see everything you're working on. */
+  managers: User[];
+  /** People who made you their manager (the Team view). */
+  reports: User[];
   time: TimeData;
   /** Your own calendar (shortcuts into people[me]). */
   settings: Settings;
