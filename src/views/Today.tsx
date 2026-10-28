@@ -6,6 +6,29 @@ import { workingDaysDiff } from '../forecast';
 import { taskKey, trackedSeconds, useStore } from '../store';
 import { ActualBar, Chip, Empty, fmtClock, fmtDuration, fmtEffort, Modal } from '../ui';
 
+/** True once `ref` has scrolled up under the sticky top bar. Also keeps --topbar-h current for sticky offsets. */
+function useScrolledPast(ref: React.RefObject<HTMLElement>, enabled: boolean) {
+  const [past, setPast] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    const bar = document.querySelector<HTMLElement>('.topbar');
+    if (!enabled || !el) return setPast(false);
+    const check = () => {
+      const top = bar?.offsetHeight ?? 0;
+      document.documentElement.style.setProperty('--topbar-h', `${top}px`);
+      setPast(el.getBoundingClientRect().bottom < top);
+    };
+    check();
+    window.addEventListener('scroll', check, { passive: true });
+    window.addEventListener('resize', check);
+    return () => {
+      window.removeEventListener('scroll', check);
+      window.removeEventListener('resize', check);
+    };
+  }, [ref, enabled]);
+  return past;
+}
+
 /** Re-render every second while a clock is running. */
 export function useNow(active: boolean) {
   const [now, setNow] = useState(() => Date.now());
@@ -88,6 +111,8 @@ export function Today({ ui }: { ui: UI }) {
   const running = data.time.entries.find((e) => !e.end);
   const now = useNow(!!running);
   const [finishing, setFinishing] = useState<Task | null>(null);
+  const focusCard = useRef<HTMLElement>(null);
+  const scrolledPast = useScrolledPast(focusCard, !!running);
   const [focusBy, setFocusBy] = useFocus();
   // A focused project that's gone (deleted, or you were removed) no longer counts.
   const focusProject = data.projects.some((p) => p.id === focusBy.projectId) ? focusBy.projectId : '';
@@ -211,7 +236,7 @@ export function Today({ ui }: { ui: UI }) {
       </section>
 
       {focus && (
-        <section className={`focus panel ${running ? 'is-running' : ''}`} style={{ borderLeftColor: data.projects.find((p) => p.id === focus.projectId)?.color }}>
+        <section ref={focusCard} className={`focus panel ${running ? 'is-running' : ''}`} style={{ borderLeftColor: data.projects.find((p) => p.id === focus.projectId)?.color }}>
           <div className="focus-main">
             <div className="focus-label">{running ? 'Working on' : 'Up first'}</div>
             <button className="focus-title" onClick={() => ui.openTask(focus.id)}>
@@ -245,6 +270,24 @@ export function Today({ ui }: { ui: UI }) {
             </div>
           </div>
         </section>
+      )}
+      {running && focus && (
+        // Zero-height sticky anchor: the compact bar only shows once the card above has scrolled under the top bar.
+        <div className="focus-sticky" aria-hidden={!scrolledPast}>
+          <div className={`focus-mini ${scrolledPast ? 'show' : ''}`} style={{ borderLeftColor: data.projects.find((p) => p.id === focus.projectId)?.color }}>
+            <span className="focus-mini-dot" aria-hidden="true" />
+            <button className="focus-mini-title ellipsis" tabIndex={scrolledPast ? 0 : -1} onClick={() => ui.openTask(focus.id)}>
+              <span className="key">{taskKey(focus, data)}</span> {focus.title}
+            </button>
+            <span className="focus-mini-clock">{fmtClock((now - Date.parse(running.start)) / 1000)}</span>
+            <button className="round-btn" tabIndex={scrolledPast ? 0 : -1} onClick={() => actions.pauseTimer()} aria-label="Pause" title="Pause">
+              <PauseIcon />
+            </button>
+            <button className="round-btn" tabIndex={scrolledPast ? 0 : -1} disabled={!canEdit(focus.projectId)} onClick={() => setFinishing(focus)} aria-label="Finish" title="Finish">
+              <CheckIcon />
+            </button>
+          </div>
+        </div>
       )}
 
       <section className="panel">
