@@ -196,7 +196,10 @@ export function computeForecast(data: AppData, today: string, inflate = 1): Fore
     });
   }
 
-  sims.sort((a, b) => a.rank - b.rank);
+  // Your pinned items come first in your own queue (oldest pin first), then rank order.
+  const pinOrder = new Map((data.pins ?? []).map((id, i) => [id, i]));
+  const pinKey = (s: Sim) => (s.who === data.me.id ? pinOrder.get(s.id) ?? Infinity : Infinity);
+  sims.sort((a, b) => pinKey(a) - pinKey(b) || a.rank - b.rank);
   const simIds = new Set(sims.map((s) => s.id));
   const byPerson = new Map<string, Sim[]>();
   for (const s of sims) byPerson.set(s.who, [...(byPerson.get(s.who) ?? []), s]);

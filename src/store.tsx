@@ -42,7 +42,7 @@ function readCache(): AppData | null {
     const raw = localStorage.getItem(CACHE_KEY);
     if (!raw) return null;
     const d = JSON.parse(raw) as AppData;
-    return { ...d, planDays: d.planDays ?? [], time: withTimeDefaults(d.time) };
+    return { ...d, planDays: d.planDays ?? [], pins: d.pins ?? [], time: withTimeDefaults(d.time) };
   } catch {
     return null;
   }
@@ -212,6 +212,12 @@ function useActionsFor(
         const running = cur().time.entries.find((e) => !e.end);
         if (running?.taskId === taskId) this.pauseTimer();
         this.updateTask(taskId, outcome.status === 'done' ? { status: 'done' } : { status: outcome.status, progress: outcome.progress });
+      },
+      /** Pin an item to the top of your Today plan, or unpin it. */
+      togglePin(taskId: string) {
+        const pinned = cur().pins.includes(taskId);
+        setData((x) => ({ ...x, pins: pinned ? x.pins.filter((id) => id !== taskId) : [...x.pins, taskId] }));
+        send(pinned ? 'DELETE' : 'PUT', `/pins/${taskId}`);
       },
       // ── Today plan tweaks (per day, synced) ──
       /** Change today's plan tweaks and save the whole day. */
@@ -448,7 +454,7 @@ export function StoreProvider({ children, signedOut }: { children: ReactNode; si
     const others = data.people.filter((p) => p.id !== data.me.id);
     // Offline caches from before time tracking existed have no `time` (or no `worked`).
     const time = withTimeDefaults(data.time);
-    return { ...data, time, planDays: data.planDays ?? [], people: [meAsPerson, ...others] };
+    return { ...data, time, planDays: data.planDays ?? [], pins: data.pins ?? [], people: [meAsPerson, ...others] };
   }, [data]);
 
   const cal = useMemo(() => (resolved ? makeCalendar(resolved) : null), [resolved]);

@@ -183,6 +183,8 @@ export interface PlanDay {
 export interface AppData {
   me: User;
   planDays: PlanDay[];
+  /** Items you've pinned to the top of your Today plan, oldest pin first. */
+  pins: string[];
   time: TimeData;
   /** Your own calendar (shortcuts into people[me]). */
   settings: Settings;

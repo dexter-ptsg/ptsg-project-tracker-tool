@@ -6,7 +6,7 @@ import { fmtDate } from './dates';
 import { personName, taskKey, trackedSeconds, useStore } from './store';
 import { PauseIcon, PlayIcon, useNow } from './views/Today';
 import { PROJECT_COLORS, TASK_DEFAULTS } from './seed';
-import { ActualBar, Avatar, fmtClock, fmtDuration, fmtEffort, Modal } from './ui';
+import { ActualBar, Avatar, fmtClock, fmtDuration, fmtEffort, Modal, PinButton } from './ui';
 
 export function TaskEditor(props: { id?: string; preset?: Partial<Task>; defaultProjectId: string | null; onClose(): void }) {
   const { data, forecast, actions, canEdit } = useStore();
@@ -50,6 +50,7 @@ export function TaskEditor(props: { id?: string; preset?: Partial<Task>; default
       footer={
         readOnly ? (
           <>
+            <PinButton variant="btn" taskId={existing!.id} title={existing!.title} />
             <span className="muted small">View only — ask the project owner for edit access.</span>
             <span className="spacer" />
             <button className="btn" onClick={props.onClose}>
@@ -71,6 +72,7 @@ export function TaskEditor(props: { id?: string; preset?: Partial<Task>; default
                 Delete
               </button>
             )}
+            {existing && existing.status !== 'done' && <PinButton variant="btn" taskId={existing.id} title={existing.title} />}
             <span className="spacer" />
             <button className="btn ghost" onClick={props.onClose}>
               Cancel

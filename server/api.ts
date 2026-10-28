@@ -264,6 +264,12 @@ async function workspace(userId: string, tz = 'Europe/London') {
     `SELECT to_char(day, 'YYYY-MM-DD') AS day, skipped, moves FROM plan_days WHERE user_id = $1 AND day >= CURRENT_DATE - 2`,
     [userId],
   )).rows;
+  // Pinned items, oldest pin first (only ones you can still see).
+  const pins = (await q(
+    `SELECT tp.task_id FROM task_pins tp JOIN tasks t ON t.id = tp.task_id JOIN project_members pm ON pm.project_id = t.project_id AND pm.user_id = tp.user_id
+     WHERE tp.user_id = $1 ORDER BY tp.pinned_at, tp.task_id`,
+    [userId],
+  )).rows.map((r) => r.task_id as string);
   const totalsOut: Record<string, { mine: number; all: number }> = {};
   for (const t of totals) {
     const x = (totalsOut[t.task_id] ??= { mine: 0, all: 0 });
@@ -298,6 +304,7 @@ async function workspace(userId: string, tz = 'Europe/London') {
     })),
     tasks: tasks.map(taskOut),
     planDays: planDays.map((d) => ({ date: d.day, skipped: d.skipped, moves: d.moves })),
+    pins,
     time: {
       entries: entries.map((e) => ({ id: e.id, taskId: e.task_id, start: e.started_at, end: e.ended_at })),
       totals: totalsOut,
@@ -544,6 +551,17 @@ export function api() {
       [req.user.id, clientTime(req.body?.endedAt)],
     );
     res.json({ stopped: rows[0] ? { id: rows[0].id, taskId: rows[0].task_id, start: rows[0].started_at, end: rows[0].ended_at } : null });
+  }));
+  // Pin / unpin an item to the top of your Today plan (anyone who can see it).
+  r.put('/pins/:taskId', h(async (req, res) => {
+    const taskId = uuid(req.params.taskId, 'item');
+    await need(req.user.id, await taskProject(taskId), 'viewer');
+    await q('INSERT INTO task_pins (user_id, task_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [req.user.id, taskId]);
+    res.json({ ok: true });
+  }));
+  r.delete('/pins/:taskId', h(async (req, res) => {
+    await q('DELETE FROM task_pins WHERE user_id = $1 AND task_id = $2', [req.user.id, uuid(req.params.taskId, 'item')]);
+    res.json({ ok: true });
   }));
   // Today plan tweaks for one day (the whole day's state; last write wins).
   r.put('/plan-days/:day', h(async (req, res) => {

@@ -146,6 +146,13 @@ CREATE TABLE IF NOT EXISTS plan_days (
   moves jsonb NOT NULL DEFAULT '[]',
   PRIMARY KEY (user_id, day)
 );
+-- Items you've pinned to the top of your Today plan.
+CREATE TABLE IF NOT EXISTS task_pins (
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  task_id uuid NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  pinned_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, task_id)
+);
 CREATE TABLE IF NOT EXISTS snapshots (
   project_id uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   date date NOT NULL,

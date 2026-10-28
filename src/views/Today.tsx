@@ -4,7 +4,7 @@ import { PRIORITIES, STATUS_LABEL, TASK_TYPES } from '../types';
 import { fmtShort } from '../dates';
 import { workingDaysDiff } from '../forecast';
 import { taskKey, trackedSeconds, useStore } from '../store';
-import { ActualBar, Chip, Empty, fmtClock, fmtDuration, fmtEffort, Modal } from '../ui';
+import { ActualBar, Chip, Empty, fmtClock, fmtDuration, fmtEffort, Modal, PinButton, PinIcon } from '../ui';
 
 /** True once `ref` has scrolled up under the sticky top bar. Also keeps --topbar-h current for sticky offsets. */
 function useScrolledPast(ref: React.RefObject<HTMLElement>, enabled: boolean) {
@@ -49,7 +49,7 @@ const localDay = (iso: string) => {
 };
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
-type Bucket = 'now' | 'due' | 'inprogress' | 'focus' | 'next';
+type Bucket = 'now' | 'pinned' | 'due' | 'inprogress' | 'focus' | 'next';
 interface PlanItem {
   task: Task;
   bucket: Bucket;
@@ -121,11 +121,17 @@ export function Today({ ui }: { ui: UI }) {
   const doneIds = new Set(data.tasks.filter((t) => t.status === 'done').map((t) => t.id));
   const inScope = (t: Task) => !ui.projectId || t.projectId === ui.projectId;
 
-  // ── Auto-sorted plan: running → due soon → in progress → your focus → everything else. ──
+  // ── Auto-sorted plan: running → pinned → due soon → in progress → your focus → everything else. ──
   const planDay = data.planDays.find((d) => d.date === today);
   const { plan, blocked, skipped } = useMemo(() => {
+    // Yours, plus anything you've pinned (even someone else's item, or one on a 0% project).
+    const pinRank = new Map(data.pins.map((id, i) => [id, i]));
     const mine = data.tasks.filter(
-      (t) => t.status !== 'done' && forecast.tasks[t.id]?.who === me && (!forecast.tasks[t.id]?.paused || running?.taskId === t.id) && inScope(t) && data.projects.find((p) => p.id === t.projectId)?.status === 'active',
+      (t) =>
+        t.status !== 'done' &&
+        (pinRank.has(t.id) || (forecast.tasks[t.id]?.who === me && (!forecast.tasks[t.id]?.paused || running?.taskId === t.id))) &&
+        inScope(t) &&
+        data.projects.find((p) => p.id === t.projectId)?.status === 'active',
     );
     const blocked = mine.filter((t) => t.status === 'blocked' || t.dependsOn.some((d) => !doneIds.has(d) && data.tasks.some((x) => x.id === d)));
     const skippedIds = new Set(planDay?.skipped ?? []);
@@ -147,11 +153,11 @@ export function Today({ ui }: { ui: UI }) {
       // A project target only pulls items forward when it's close; an item's own due date also does when the forecast misses it.
       const dueSoon = !!due && (due.days <= DUE_SOON_DAYS || due.late);
       const bucket: Bucket =
-        running?.taskId === t.id ? 'now' : dueSoon ? 'due' : t.status === 'doing' || t.status === 'review' ? 'inprogress' : matches(t) ? 'focus' : 'next';
+        running?.taskId === t.id ? 'now' : pinRank.has(t.id) ? 'pinned' : dueSoon ? 'due' : t.status === 'doing' || t.status === 'review' ? 'inprogress' : matches(t) ? 'focus' : 'next';
       return { task: t, bucket, todayHours: forecast.tasks[t.id].todayHours, due };
     });
 
-    const order: Record<Bucket, number> = { now: 0, due: 1, inprogress: 2, focus: 3, next: 4 };
+    const order: Record<Bucket, number> = { now: 0, pinned: 1, due: 2, inprogress: 3, focus: 4, next: 5 };
     const byPriority = (a: PlanItem, b: PlanItem) => PRIORITY_WEIGHT[b.task.priority] - PRIORITY_WEIGHT[a.task.priority];
     const byForecast = (a: PlanItem, b: PlanItem) =>
       (b.todayHours > 0.01 ? 1 : 0) - (a.todayHours > 0.01 ? 1 : 0) ||
@@ -162,6 +168,7 @@ export function Today({ ui }: { ui: UI }) {
     const chosen = { forecast: byForecast, priority: byPriority, due: byDue, smallest: bySize }[focusBy.sort];
     items.sort((a, b) => {
       if (order[a.bucket] !== order[b.bucket]) return order[a.bucket] - order[b.bucket];
+      if (a.bucket === 'pinned') return pinRank.get(a.task.id)! - pinRank.get(b.task.id)!;
       if (a.bucket === 'due') return byDue(a, b) || +matches(b.task) - +matches(a.task) || byPriority(a, b) || byForecast(a, b);
       if (a.bucket === 'inprogress') return +matches(b.task) - +matches(a.task) || chosen(a, b) || byForecast(a, b);
       return chosen(a, b) || byForecast(a, b);
@@ -195,6 +202,7 @@ export function Today({ ui }: { ui: UI }) {
     .join(' · ');
   const dividerLabel: Record<Bucket, string> = {
     now: 'Now',
+    pinned: 'Pinned',
     due: 'Due soon',
     inprogress: 'In progress',
     focus: `Your focus: ${focusLabel}`,
@@ -293,7 +301,7 @@ export function Today({ ui }: { ui: UI }) {
       <section className="panel">
         <div className="section-head">
           <h2>Your plan</h2>
-          <span className="muted small">Due soon first, then in progress, then your focus</span>
+          <span className="muted small">Pinned first, then due soon, in progress, your focus</span>
         </div>
         <div className="plan-focus" role="group" aria-label="Focus and sort">
           <span className="plan-focus-label">Focus</span>
@@ -350,6 +358,7 @@ export function Today({ ui }: { ui: UI }) {
                 <div className="plan-row" style={{ borderLeftColor: project?.color }}>
                   <div className="plan-info" onClick={() => ui.openTask(t.id)}>
                     <div className="plan-title">
+                      {p.bucket === 'pinned' && <PinIcon filled className="plan-pin" title="Pinned" />}
                       <span className="key">{taskKey(t, data)}</span> {t.title}
                     </div>
                     <div className="plan-meta">
@@ -379,6 +388,7 @@ export function Today({ ui }: { ui: UI }) {
                       <CheckIcon />
                     </button>
                     {!isRunning && <LaterMenu task={t} next={nextAfter(t.id)} />}
+                    <PinButton taskId={t.id} title={t.title} />
                   </div>
                 </div>
               </li>

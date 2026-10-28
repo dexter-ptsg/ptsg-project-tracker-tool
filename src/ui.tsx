@@ -104,6 +104,34 @@ export function AvatarStack({ data, ids, max = 4 }: { data: AppData; ids: string
   );
 }
 
+export function PinIcon({ filled, className, title }: { filled?: boolean; className?: string; title?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 16 16" width="14" height="14" fill={filled ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" aria-hidden={title ? undefined : true} role={title ? 'img' : undefined}>
+      {title && <title>{title}</title>}
+      <path d="M6 1.75h4l-.5 4 2.5 2.5v1H4v-1l2.5-2.5z" />
+      <path d="M8 9.25v5" fill="none" />
+    </svg>
+  );
+}
+
+/** Pin / unpin an item to the top of your Today plan. */
+export function PinButton({ taskId, title, variant = 'round' }: { taskId: string; title: string; variant?: 'round' | 'btn' }) {
+  const { data, actions, offline } = useStore();
+  const pinned = data.pins.includes(taskId);
+  const label = pinned ? `Unpin ${title}` : `Pin ${title} to the top of your plan`;
+  if (variant === 'btn')
+    return (
+      <button className={`btn ghost pin-btn ${pinned ? 'on' : ''}`} disabled={offline} onClick={() => actions.togglePin(taskId)} aria-pressed={pinned} title={label}>
+        <PinIcon filled={pinned} /> {pinned ? 'Pinned' : 'Pin'}
+      </button>
+    );
+  return (
+    <button className={`round-btn pin-btn ${pinned ? 'on' : ''}`} disabled={offline} onClick={() => actions.togglePin(taskId)} aria-pressed={pinned} aria-label={label} title={pinned ? 'Unpin' : 'Pin to top'}>
+      <PinIcon filled={pinned} />
+    </button>
+  );
+}
+
 export function Modal(props: { title: string; onClose(): void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && props.onClose();
@@ -147,6 +175,7 @@ export const TaskCard = forwardRef<HTMLDivElement, { task: Task; onOpen?(): void
           <span className="key">{taskKey(task, data)}</span>
           {task.scope === 'added' && <Chip tone="warn">Added</Chip>}
           <span className={`prio prio-${task.priority.toLowerCase()}`}>{task.priority}</span>
+          {data.pins.includes(task.id) && <PinIcon filled className="card-pin" title="Pinned to your plan" />}
         </div>
         <div className="card-title">{task.title}</div>
         {task.blocker && open && <div className="card-blocker">{task.blocker}</div>}
