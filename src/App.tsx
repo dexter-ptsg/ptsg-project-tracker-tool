@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Task, UI } from './types';
 import { LEGACY_KEY, useStore } from './store';
 import { backupToBulk, download, exportBackup, exportCSV, importCSV } from './io';
@@ -44,6 +44,63 @@ function usePersisted<T extends string>(key: string, initial: T): [T, (v: T) => 
     }
   };
   return [v, set];
+}
+
+/** View tabs. On narrow screens they scroll sideways; chevrons show there's more off either edge. */
+function Tabs({ views, view, onSelect }: { views: readonly (typeof VIEWS)[number][]; view: ViewId; onSelect(v: ViewId): void }) {
+  const nav = useRef<HTMLElement>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+  const measure = () => {
+    const el = nav.current;
+    if (!el) return;
+    const left = el.scrollLeft > 2;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+    setEdges((e) => (e.left === left && e.right === right ? e : { left, right }));
+  };
+  useEffect(() => {
+    const el = nav.current;
+    if (!el) return;
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [views.length]);
+  // Keep the selected tab in view, clear of the chevrons (which cover ~36px at each edge).
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      const el = nav.current;
+      const b = el?.querySelector<HTMLElement>('.active');
+      if (!el || !b) return;
+      const start = b.offsetLeft - el.offsetLeft;
+      const end = start + b.offsetWidth;
+      if (end > el.scrollLeft + el.clientWidth - 36) el.scrollLeft = end - el.clientWidth + 36;
+      else if (start < el.scrollLeft + 36) el.scrollLeft = start - 36;
+      measure();
+    });
+    return () => cancelAnimationFrame(id);
+  }, [view]);
+  const nudge = (dir: 1 | -1) => nav.current?.scrollBy({ left: dir * nav.current.clientWidth * 0.6, behavior: 'smooth' });
+  return (
+    <div className={`tabs-wrap ${edges.left ? 'more-left' : ''} ${edges.right ? 'more-right' : ''}`}>
+      <nav className="tabs" role="tablist" ref={nav} onScroll={measure}>
+        {views.map((v) => (
+          <button key={v.id} role="tab" aria-selected={view === v.id} className={view === v.id ? 'active' : ''} onClick={() => onSelect(v.id)}>
+            {v.label}
+          </button>
+        ))}
+      </nav>
+      {edges.left && (
+        <button className="tabs-chev left" onClick={() => nudge(-1)} aria-label="Show earlier tabs" tabIndex={-1}>
+          ‹
+        </button>
+      )}
+      {edges.right && (
+        <button className="tabs-chev right" onClick={() => nudge(1)} aria-label="Show more tabs" tabIndex={-1}>
+          ›
+        </button>
+      )}
+    </div>
+  );
 }
 
 function hasLegacyData() {
@@ -111,13 +168,7 @@ export default function App() {
           <Logo />
           Tracker
         </div>
-        <nav className="tabs" role="tablist">
-          {VIEWS.filter((v) => v.id !== 'team' || data.reports.length > 0 || view === 'team').map((v) => (
-            <button key={v.id} role="tab" aria-selected={view === v.id} className={view === v.id ? 'active' : ''} onClick={() => setView(v.id)}>
-              {v.label}
-            </button>
-          ))}
-        </nav>
+        <Tabs views={VIEWS.filter((v) => v.id !== 'team' || data.reports.length > 0 || view === 'team')} view={view} onSelect={setView} />
         <div className="topbar-right">
           <TimerPill onOpen={() => setView('today')} />
           <ThemeToggle />

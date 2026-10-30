@@ -210,7 +210,17 @@ textarea { resize: vertical; }
 .logo svg { width: 15px; height: 15px; }
 
 .tabs, .seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--pill); background: var(--fill); }
-.tabs { margin: 0 auto; }
+.tabs-wrap { position: relative; display: flex; min-width: 0; margin: 0 auto; }
+.tabs-chev {
+  position: absolute; top: 50%; transform: translateY(-50%); width: 28px; height: 28px; border-radius: 50%;
+  display: grid; place-items: center; padding: 0 0 2px; font-size: 20px; line-height: 1; color: var(--text);
+  background: var(--glass-solid); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18), 0 0 0 0.5px var(--hairline); cursor: pointer;
+}
+.tabs-chev.left { left: 3px; }
+.tabs-chev.right { right: 3px; }
+.tabs-wrap.more-right .tabs { mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent); }
+.tabs-wrap.more-left .tabs { mask-image: linear-gradient(to left, #000 calc(100% - 56px), transparent); }
+.tabs-wrap.more-left.more-right .tabs { mask-image: linear-gradient(to right, transparent, #000 56px, #000 calc(100% - 56px), transparent); }
 .tabs button, .seg button {
   border: 0; background: transparent; padding: 5px 15px; border-radius: var(--pill); cursor: pointer;
   color: var(--muted); font-size: 13px; font-weight: 500; transition: color 0.15s, background 0.15s;
@@ -500,7 +510,8 @@ select.pill-input { padding-right: 34px; background-position: right 14px center;
 /* ───────────────────────── Responsive ───────────────────────── */
 @media (max-width: 980px) {
   .topbar { height: auto; padding: 10px 16px; flex-wrap: wrap; gap: 10px; }
-  .tabs { order: 3; margin: 0; width: 100%; overflow-x: auto; }
+  .tabs-wrap { order: 3; margin: 0; width: 100%; }
+  .tabs { width: 100%; overflow-x: auto; }
   .topbar-right { margin-left: auto; }
 }
 /* Installed PWA on notched phones: keep content clear of the status bar / home indicator. */
