@@ -365,8 +365,25 @@ interface StoreValue {
 
 const StoreContext = createContext<StoreValue | null>(null);
 
+/** Today's date, rechecked every minute and on return to the tab, so an app left open overnight rolls over. */
+export function useToday() {
+  const [today, setToday] = useState(todayISO);
+  useEffect(() => {
+    const check = () => setToday(todayISO());
+    const iv = setInterval(check, 60_000);
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      clearInterval(iv);
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, []);
+  return today;
+}
+
 export function StoreProvider({ children, signedOut }: { children: ReactNode; signedOut: (s: Session) => ReactNode }) {
-  const [today] = useState(todayISO);
+  const today = useToday();
   const [phase, setPhase] = useState<Session['phase']>('loading');
   const [signupOpen, setSignupOpen] = useState(true);
   const [data, setDataRaw] = useState<AppData | null>(null);

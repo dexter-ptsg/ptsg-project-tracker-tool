@@ -49,7 +49,7 @@ const localDay = (iso: string) => {
 };
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
-type Bucket = 'now' | 'pinned' | 'due' | 'inprogress' | 'focus' | 'next';
+type Bucket = 'now' | 'pinned' | 'due' | 'inprogress' | 'focus' | 'next' | 'more';
 interface PlanItem {
   task: Task;
   bucket: Bucket;
@@ -57,7 +57,11 @@ interface PlanItem {
   due?: Due;
   /** Pushed down with "Do it later" today. */
   deferred?: boolean;
+  /** Topped up from outside your own queue: nobody's on it yet, or its project is at 0% for you. */
+  extra?: 'unassigned' | 'paused';
 }
+/** When your own queue runs this short, the plan tops itself up with other work you could pick up. */
+const MIN_LINE = 5;
 /** An item's deadline: its own due date, or its project's target date. */
 interface Due {
   date: string;
@@ -124,19 +128,37 @@ export function Today({ ui }: { ui: UI }) {
   // ── Auto-sorted plan: running → pinned → due soon → in progress → your focus → everything else. ──
   const planDay = data.planDays.find((d) => d.date === today);
   const { plan, blocked, skipped } = useMemo(() => {
-    // Yours, plus anything you've pinned (even someone else's item, or one on a 0% project).
+    // Yours, plus anything you've pinned (even someone else's item, or one on a 0% project) and whatever's running.
     const pinRank = new Map(data.pins.map((id, i) => [id, i]));
-    const mine = data.tasks.filter(
-      (t) =>
-        t.status !== 'done' &&
-        (pinRank.has(t.id) || (forecast.tasks[t.id]?.who === me && (!forecast.tasks[t.id]?.paused || running?.taskId === t.id))) &&
-        inScope(t) &&
-        data.projects.find((p) => p.id === t.projectId)?.status === 'active',
+    const open = data.tasks.filter((t) => t.status !== 'done' && inScope(t) && data.projects.find((p) => p.id === t.projectId)?.status === 'active');
+    const mine = open.filter(
+      (t) => running?.taskId === t.id || pinRank.has(t.id) || (forecast.tasks[t.id]?.who === me && !forecast.tasks[t.id]?.paused),
     );
-    const blocked = mine.filter((t) => t.status === 'blocked' || t.dependsOn.some((d) => !doneIds.has(d) && data.tasks.some((x) => x.id === d)));
+    const isBlocked = (t: Task) => t.status === 'blocked' || t.dependsOn.some((d) => !doneIds.has(d) && data.tasks.some((x) => x.id === d));
+    const blocked = mine.filter(isBlocked);
     const skippedIds = new Set(planDay?.skipped ?? []);
-    const skipped = mine.filter((t) => skippedIds.has(t.id) && running?.taskId !== t.id);
+
+    // Keep the line at MIN_LINE: other open work you could pick up, unassigned first, then your 0% projects.
+    const extraKind = (t: Task): PlanItem['extra'] => {
+      if (mine.includes(t)) return undefined;
+      const project = data.projects.find((p) => p.id === t.projectId)!;
+      if (forecast.tasks[t.id]?.who === me) return 'paused';
+      const assigned = !!t.assigneeId && project.members.some((m) => m.userId === t.assigneeId);
+      return !assigned && canEdit(t.projectId) ? 'unassigned' : undefined;
+    };
+    const skipped = open.filter((t) => skippedIds.has(t.id) && running?.taskId !== t.id && (mine.includes(t) || extraKind(t)));
     const workable = mine.filter((t) => !blocked.includes(t) && !skipped.includes(t));
+    const extras = open
+      .filter((t) => !mine.includes(t) && !isBlocked(t) && !skippedIds.has(t.id))
+      .map((task) => ({ task, extra: extraKind(task) }))
+      .filter((x) => x.extra)
+      .sort(
+        (a, b) =>
+          +(a.extra === 'paused') - +(b.extra === 'paused') ||
+          PRIORITY_WEIGHT[b.task.priority] - PRIORITY_WEIGHT[a.task.priority] ||
+          a.task.rank - b.task.rank,
+      )
+      .slice(0, Math.max(0, MIN_LINE - workable.length));
 
     const dueOf = (t: Task): Due | undefined => {
       const date = t.dueDate || data.projects.find((p) => p.id === t.projectId)?.targetDate;
@@ -157,7 +179,7 @@ export function Today({ ui }: { ui: UI }) {
       return { task: t, bucket, todayHours: forecast.tasks[t.id].todayHours, due };
     });
 
-    const order: Record<Bucket, number> = { now: 0, pinned: 1, due: 2, inprogress: 3, focus: 4, next: 5 };
+    const order: Record<Bucket, number> = { now: 0, pinned: 1, due: 2, inprogress: 3, focus: 4, next: 5, more: 6 };
     const byPriority = (a: PlanItem, b: PlanItem) => PRIORITY_WEIGHT[b.task.priority] - PRIORITY_WEIGHT[a.task.priority];
     const byForecast = (a: PlanItem, b: PlanItem) =>
       (b.todayHours > 0.01 ? 1 : 0) - (a.todayHours > 0.01 ? 1 : 0) ||
@@ -173,6 +195,8 @@ export function Today({ ui }: { ui: UI }) {
       if (a.bucket === 'inprogress') return +matches(b.task) - +matches(a.task) || chosen(a, b) || byForecast(a, b);
       return chosen(a, b) || byForecast(a, b);
     });
+    // Already in their own order (unassigned first, then by priority).
+    for (const { task, extra } of extras) items.push({ task, bucket: 'more', todayHours: 0, due: dueOf(task), extra });
 
     // "Do it later" moves, in the order you made them: each item goes right after the one it was swapped past.
     for (const m of planDay?.moves ?? []) {
@@ -183,7 +207,7 @@ export function Today({ ui }: { ui: UI }) {
       items.splice(j + 1, 0, { ...moved, bucket: items[j].bucket === 'now' ? moved.bucket : items[j].bucket, deferred: true });
     }
     return { plan: items, blocked, skipped };
-  }, [data, forecast, me, ui.projectId, running?.taskId, cal, today, focusBy, focusProject, hasFocus, planDay]);
+  }, [data, forecast, me, ui.projectId, running?.taskId, cal, today, focusBy, focusProject, hasFocus, planDay, canEdit]);
   /** The item a "Do it later" would swap past: the next one in the plan (never the running one). */
   const nextAfter = (taskId: string) => {
     const i = plan.findIndex((p) => p.task.id === taskId);
@@ -207,6 +231,7 @@ export function Today({ ui }: { ui: UI }) {
     inprogress: 'In progress',
     focus: `Your focus: ${focusLabel}`,
     next: hasFocus ? 'Everything else' : 'Up next',
+    more: 'More to pick up',
   };
   const todaysEntries = data.time.entries.filter((e) => localDay(e.start) === today);
   const trackedToday = todaysEntries.reduce((s, e) => s + ((e.end ? Date.parse(e.end) : now) - Date.parse(e.start)) / 1000, 0);
@@ -366,6 +391,8 @@ export function Today({ ui }: { ui: UI }) {
                       <span>{STATUS_LABEL[t.status]}</span>
                       {p.due && (p.due.own || p.due.days <= DUE_SOON_DAYS) && <DueLabel due={p.due} />}
                       {p.deferred && <span className="later-tag">moved later</span>}
+                      {p.extra === 'unassigned' && <span>unassigned</span>}
+                      {p.extra === 'paused' && <span>0% allocated</span>}
                       {p.todayHours > 0.01 && <span>{fmtDuration(p.todayHours * 3600)} planned today</span>}
                       {forecast.tasks[t.id]?.end && <span>finishes {fmtShort(forecast.tasks[t.id].end)}</span>}
                     </div>

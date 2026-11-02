@@ -3,8 +3,8 @@ import type { AppData, Task, User } from '../types';
 import { STATUS_LABEL } from '../types';
 import { api, ApiError } from '../api';
 import { computeForecast, makeCalendar } from '../forecast';
-import { addDays, fmtDate, fmtShort, startOfWeek, todayISO } from '../dates';
-import { resolveData, taskKey, useStore } from '../store';
+import { addDays, fmtDate, fmtShort, startOfWeek } from '../dates';
+import { resolveData, taskKey, useStore, useToday } from '../store';
 import { Avatar, Chip, Empty, fmtClock, fmtDuration, fmtEffort, healthOf, pct, ProgressBar } from '../ui';
 import { useNow } from './Today';
 
@@ -80,7 +80,7 @@ function useReport(id: string) {
 
 function Report({ person, onStop }: { person: User; onStop(): void }) {
   const { data: rd, error } = useReport(person.id);
-  const [today] = useState(todayISO);
+  const today = useToday();
   const forecast = useMemo(() => (rd ? computeForecast(rd, today) : null), [rd, today]);
   const cal = useMemo(() => (rd ? makeCalendar(rd) : null), [rd]);
   const running = rd?.time.entries.find((e) => !e.end);
