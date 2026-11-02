@@ -6,7 +6,7 @@ import { fmtDate } from './dates';
 import { personName, taskKey, trackedSeconds, useStore } from './store';
 import { PauseIcon, PlayIcon, useNow } from './views/Today';
 import { PROJECT_COLORS, TASK_DEFAULTS } from './seed';
-import { ActualBar, Avatar, fmtClock, fmtDuration, fmtEffort, Modal, PinButton } from './ui';
+import { ActualBar, Avatar, EditIcon, fmtClock, fmtDuration, fmtEffort, Modal, PinButton } from './ui';
 
 export function TaskEditor(props: { id?: string; preset?: Partial<Task>; defaultProjectId: string | null; onClose(): void }) {
   const { data, forecast, actions, canEdit } = useStore();
@@ -507,6 +507,7 @@ function TimeSection({ task, readOnly }: { task: Task; readOnly: boolean }) {
   const all = trackedSeconds(data.time, task.id, 'all', data.me.id, now);
   const mine = trackedSeconds(data.time, task.id, 'mine', data.me.id, now);
   const sessions = data.time.entries.filter((e) => e.taskId === task.id).slice(-6).reverse();
+  const [editingEntry, setEditingEntry] = useState<string | null>(null);
   const others = data.time.running.filter((r) => r.taskId === task.id && r.userId !== data.me.id);
   const at = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
@@ -539,15 +540,16 @@ function TimeSection({ task, readOnly }: { task: Task; readOnly: boolean }) {
             <li key={e.id}>
               <span>{at(e.start)}{e.end ? ` – ${new Date(e.end).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : ' – now'}</span>
               <strong>{fmtDuration(((e.end ? Date.parse(e.end) : now) - Date.parse(e.start)) / 1000)}</strong>
-              {e.end && (
-                <button className="icon-btn" aria-label="Delete session" title="Delete this session" onClick={() => confirm('Delete this tracked session?') && actions.deleteTimeEntry(e.id)}>
-                  ×
+              {!readOnly && (
+                <button className="icon-btn" aria-label={`Edit session ${at(e.start)}`} title="Edit times" onClick={() => setEditingEntry(e.id)}>
+                  <EditIcon />
                 </button>
               )}
             </li>
           ))}
         </ul>
       )}
+      {editingEntry && <SessionEditor entryId={editingEntry} onClose={() => setEditingEntry(null)} />}
     </div>
   );
 }
@@ -713,5 +715,108 @@ function Managers() {
         </button>
       </div>
     </div>
+  );
+}
+
+// <input type="datetime-local"> works in local time: "2026-11-02T09:30".
+const toLocalInput = (iso: string) => {
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+const fromLocalInput = (v: string) => (v ? new Date(v).toISOString() : '');
+
+/** Correct a tracked session's times: one you forgot to stop, or started late. Deleting asks first. */
+export function SessionEditor({ entryId, onClose }: { entryId: string; onClose(): void }) {
+  const { data, actions, offline } = useStore();
+  const entry = data.time.entries.find((e) => e.id === entryId);
+  const [start, setStart] = useState(() => (entry ? toLocalInput(entry.start) : ''));
+  const [running, setRunning] = useState(!entry?.end);
+  const [end, setEnd] = useState(() => toLocalInput(entry?.end ?? new Date().toISOString()));
+  const [saving, setSaving] = useState(false);
+  const now = useNow(running);
+  if (!entry) return null;
+  const task = data.tasks.find((t) => t.id === entry.taskId);
+  const label = task ? `${taskKey(task, data)} ${task.title}` : 'Deleted item';
+
+  const startMs = start ? Date.parse(fromLocalInput(start)) : NaN;
+  const endMs = running ? now : end ? Date.parse(fromLocalInput(end)) : NaN;
+  const overlaps = data.time.entries.some(
+    (e) => e.id !== entry.id && Date.parse(e.start) < endMs && (e.end ? Date.parse(e.end) : now) > startMs,
+  );
+  const error = !Number.isFinite(startMs)
+    ? 'Enter a start time.'
+    : !Number.isFinite(endMs)
+      ? 'Enter an end time.'
+      : startMs > now + 60000 || (!running && endMs > now + 60000)
+        ? "Times can't be in the future."
+        : endMs <= startMs
+          ? 'The end has to be after the start.'
+          : overlaps
+            ? 'That overlaps another of your sessions.'
+            : '';
+
+  const save = async () => {
+    if (error) return;
+    setSaving(true);
+    try {
+      await actions.updateTimeEntry(entry.id, fromLocalInput(start), running ? null : fromLocalInput(end));
+      onClose();
+    } catch {
+      /* toast already shown */
+    } finally {
+      setSaving(false);
+    }
+  };
+  const remove = () => {
+    const secs = ((entry.end ? Date.parse(entry.end) : now) - Date.parse(entry.start)) / 1000;
+    if (!confirm(`Delete this ${fmtDuration(secs)} session on ${label}?\n\nThe time comes off the item's total. This can't be undone.`)) return;
+    actions.deleteTimeEntry(entry.id);
+    onClose();
+  };
+
+  return (
+    <Modal
+      title="Edit session"
+      onClose={onClose}
+      footer={
+        <>
+          {entry.end && (
+            <button className="btn danger ghost" disabled={offline} onClick={remove}>
+              Delete session
+            </button>
+          )}
+          <span className="spacer" />
+          <button className="btn ghost" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn primary" disabled={offline || saving || !!error} onClick={save}>
+            {saving ? 'Saving…' : 'Save'}
+          </button>
+        </>
+      }
+    >
+      <div className="session-edit">
+        <div className="session-item">{label}</div>
+        <div className="form-grid">
+          <label>
+            Started
+            <input type="datetime-local" step={60} value={start} onChange={(e) => setStart(e.target.value)} />
+          </label>
+          <label>
+            Ended
+            <input type="datetime-local" step={60} value={running ? '' : end} disabled={running} onChange={(e) => setEnd(e.target.value)} />
+          </label>
+          {!entry.end && (
+            <label className="check span-2">
+              <input type="checkbox" checked={running} onChange={(e) => setRunning(e.target.checked)} /> Still running (untick to stop it at the end time)
+            </label>
+          )}
+        </div>
+        <div className={`session-total ${error ? 'text-bad' : ''}`} role="status">
+          {error || `${fmtDuration((endMs - startMs) / 1000)}${running ? ' so far' : ''}`}
+        </div>
+      </div>
+    </Modal>
   );
 }

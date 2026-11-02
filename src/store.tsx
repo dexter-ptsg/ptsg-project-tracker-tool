@@ -266,6 +266,15 @@ function useActionsFor(
       restoreToday(taskId: string) {
         this.editToday((d) => ({ ...d, skipped: d.skipped.filter((id) => id !== taskId) }));
       },
+      /** Correct a session's start / end (an end on a running session stops it). Totals come back with the reload. */
+      async updateTimeEntry(id: string, start: string, end: string | null) {
+        setData((x) => ({ ...x, time: { ...x.time, entries: x.time.entries.map((e) => (e.id === id ? { ...e, start, end } : e)) } }));
+        try {
+          await send('PATCH', `/time-entries/${id}`, { start, end });
+        } finally {
+          await reload();
+        }
+      },
       deleteTimeEntry(id: string) {
         setData((x) => {
           const e = x.time.entries.find((y) => y.id === id);

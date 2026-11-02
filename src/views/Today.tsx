@@ -4,7 +4,8 @@ import { PRIORITIES, STATUS_LABEL, TASK_TYPES } from '../types';
 import { fmtShort } from '../dates';
 import { workingDaysDiff } from '../forecast';
 import { taskKey, trackedSeconds, useStore } from '../store';
-import { ActualBar, Chip, Empty, fmtClock, fmtDuration, fmtEffort, Modal, PinButton, PinIcon } from '../ui';
+import { ActualBar, Chip, EditIcon, Empty, fmtClock, fmtDuration, fmtEffort, Modal, PinButton, PinIcon } from '../ui';
+import { SessionEditor } from '../editors';
 
 /** True once `ref` has scrolled up under the sticky top bar. Also keeps --topbar-h current for sticky offsets. */
 function useScrolledPast(ref: React.RefObject<HTMLElement>, enabled: boolean) {
@@ -115,6 +116,7 @@ export function Today({ ui }: { ui: UI }) {
   const running = data.time.entries.find((e) => !e.end);
   const now = useNow(!!running);
   const [finishing, setFinishing] = useState<Task | null>(null);
+  const [editingEntry, setEditingEntry] = useState<string | null>(null);
   const focusCard = useRef<HTMLElement>(null);
   const scrolledPast = useScrolledPast(focusCard, !!running);
   const [focusBy, setFocusBy] = useFocus();
@@ -450,7 +452,7 @@ export function Today({ ui }: { ui: UI }) {
               const t = data.tasks.find((x) => x.id === e.taskId);
               const secs = ((e.end ? Date.parse(e.end) : now) - Date.parse(e.start)) / 1000;
               return (
-                <li key={e.id}>
+                <li key={e.id} className="log-row" onClick={() => setEditingEntry(e.id)}>
                   <div>
                     {t ? (
                       <>
@@ -465,11 +467,9 @@ export function Today({ ui }: { ui: UI }) {
                   </div>
                   <div className="right">
                     <strong className={e.end ? '' : 'text-accent'}>{fmtDuration(secs)}</strong>
-                    {e.end && (
-                      <button className="icon-btn" title="Delete this session" aria-label="Delete session" onClick={() => confirm('Delete this tracked session?') && actions.deleteTimeEntry(e.id)}>
-                        ×
-                      </button>
-                    )}
+                    <button className="icon-btn" title="Edit times" aria-label={`Edit session ${timeOf(e.start)}`} onClick={(ev) => (ev.stopPropagation(), setEditingEntry(e.id))}>
+                      <EditIcon />
+                    </button>
                   </div>
                 </li>
               );
@@ -499,6 +499,7 @@ export function Today({ ui }: { ui: UI }) {
       </div>
 
       {finishing && <FinishDialog task={finishing} now={now} onClose={() => setFinishing(null)} />}
+      {editingEntry && <SessionEditor entryId={editingEntry} onClose={() => setEditingEntry(null)} />}
     </div>
   );
 }

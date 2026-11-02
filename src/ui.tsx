@@ -1,4 +1,4 @@
-import { forwardRef, HTMLAttributes, ReactNode, useEffect } from 'react';
+import { forwardRef, HTMLAttributes, ReactNode, useEffect, useState } from 'react';
 import type { AppData, Project, Task } from './types';
 import type { ProjectForecast } from './forecast';
 import { fmtShort } from './dates';
@@ -115,6 +115,15 @@ export function PinIcon({ filled, className, title }: { filled?: boolean; classN
   );
 }
 
+export function EditIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
+      <path d="M10.5 2.5l3 3L6 13H3v-3z" />
+      <path d="M9 4l3 3" />
+    </svg>
+  );
+}
+
 /** Pin / unpin an item to the top of your Today plan. */
 export function PinButton({ taskId, title, variant = 'round' }: { taskId: string; title: string; variant?: 'round' | 'btn' }) {
   const { data, actions, offline } = useStore();
@@ -133,9 +142,17 @@ export function PinButton({ taskId, title, variant = 'round' }: { taskId: string
   );
 }
 
+// Open modals, innermost last: Escape only closes the top one (e.g. a session editor over an item).
+const modalStack: object[] = [];
+
 export function Modal(props: { title: string; onClose(): void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+  const [me] = useState(() => ({}));
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && props.onClose();
+    modalStack.push(me);
+    return () => void modalStack.splice(modalStack.indexOf(me), 1);
+  }, [me]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && modalStack[modalStack.length - 1] === me && props.onClose();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [props.onClose]);

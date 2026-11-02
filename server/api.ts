@@ -614,6 +614,32 @@ export function api() {
     );
     res.json({ ok: true });
   }));
+  // Correct a session's times, e.g. one left running by mistake. `end: null` keeps a running session running.
+  r.patch('/time-entries/:id', h(async (req, res) => {
+    const id = uuid(req.params.id);
+    const when = (v: unknown, label: string) => {
+      const t = Date.parse(String(v ?? ''));
+      if (!Number.isFinite(t)) throw bad(`${label} time is invalid`);
+      if (t > Date.now() + 60000) throw bad(`${label} time can't be in the future`);
+      return new Date(t);
+    };
+    const start = when(req.body?.start, 'Start');
+    const end = req.body?.end == null ? null : when(req.body.end, 'End');
+    if (end && end <= start) throw bad('The end has to be after the start');
+    await tx(async (c) => {
+      const { rows } = await c.query('SELECT ended_at FROM time_entries WHERE id = $1 AND user_id = $2 FOR UPDATE', [id, req.user.id]);
+      if (!rows[0]) throw new HttpError(404, 'Session not found');
+      if (!end && rows[0].ended_at) throw bad('A finished session needs an end time');
+      const clash = await c.query(
+        `SELECT 1 FROM time_entries WHERE user_id = $1 AND id <> $2
+           AND started_at < COALESCE($4::timestamptz, 'infinity') AND COALESCE(ended_at, now()) > $3 LIMIT 1`,
+        [req.user.id, id, start, end],
+      );
+      if (clash.rows.length) throw bad('That overlaps another of your sessions');
+      await c.query('UPDATE time_entries SET started_at = $3, ended_at = $4 WHERE id = $1 AND user_id = $2', [id, req.user.id, start, end]);
+    });
+    res.json({ ok: true });
+  }));
   r.delete('/time-entries/:id', h(async (req, res) => {
     await q('DELETE FROM time_entries WHERE id = $1 AND user_id = $2', [uuid(req.params.id), req.user.id]);
     res.json({ ok: true });
