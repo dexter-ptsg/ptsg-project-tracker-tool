@@ -198,7 +198,10 @@ function useActionsFor(
       },
 
       // ── time tracking ──
-      /** Start the clock on an item (pausing whatever was running). To do / review items move to In progress. */
+      /**
+       * Start the clock on an item (pausing whatever was running). To do / review items move to In progress,
+       * and an unassigned item that would otherwise fall to someone else becomes yours.
+       */
       startTimer(taskId: string) {
         const now = new Date().toISOString();
         const id = uuid();
@@ -206,7 +209,13 @@ function useActionsFor(
         const task = d.tasks.find((t) => t.id === taskId);
         setData((x) => ({ ...x, time: closeRunning(x.time, x.me.id, now, { id, taskId, start: now, end: null }) }));
         send('POST', '/timer/start', { id, taskId, startedAt: now });
-        if (task && (task.status === 'todo' || task.status === 'review')) this.updateTask(taskId, { status: 'doing' });
+        if (!task) return;
+        const patch: Partial<Task> = {};
+        if (task.status === 'todo' || task.status === 'review') patch.status = 'doing';
+        const members = d.projects.find((p) => p.id === task.projectId)?.members ?? [];
+        const assigned = !!task.assigneeId && members.some((m) => m.userId === task.assigneeId);
+        if (!assigned && forecastRef.current?.tasks[taskId]?.who !== d.me.id) patch.assigneeId = d.me.id;
+        if (Object.keys(patch).length) this.updateTask(taskId, patch);
       },
       pauseTimer() {
         const now = new Date().toISOString();
